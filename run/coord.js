@@ -20,10 +20,12 @@ function args(argv) {
   }
   return a;
 }
-const ALLOWED = new Set(['spikefoundry/run.js', 'run/r42.js', 'run/gen.js', 'run/arena-pilot.js', 'run/exp.js']);
+const ALLOWED = new Set(['spikefoundry/run.js', 'run/r42.js', 'run/gen.js', 'run/arena-pilot.js', 'run/exp.js', 'run/arena_exp.js']);
 // Server-defined experiments (run/exp.js): the protocol this worker speaks, reported in the heartbeat runtime with its memory, so the
 // coordinator only hands an experiment to a computer that can run it. Bump with run/exp.js when the job format changes.
-const EXP_PROTOCOL = require('./exp.js').PROTOCOL;
+// Protocol 2 adds search-run arena lives (run/arena_exp.js, job version bb-arena-1, pinned tree in arena/). The worker reports the highest
+// protocol it speaks; protocol-1 experiment jobs still run on run/exp.js (it accepts protocol 1 only, as before).
+const EXP_PROTOCOL = Math.max(require('./exp.js').PROTOCOL, require('./arena_exp.js').PROTOCOL);
 function expHeapArgs(spec) {
   const want = Math.floor(+((spec && spec.experiment && spec.experiment.heapMB) || 0));
   if (!(want > 0)) return [];
@@ -260,6 +262,12 @@ function runnerArgs(job, out) {
     fs.writeFileSync(file, JSON.stringify(spec.experiment));
     return expHeapArgs(spec).concat([path.join(ROOT, 'run', 'exp.js'), '--job', file, '--out', out]);
   }
+  if (job.runner === 'run/arena_exp.js') {
+    if (!spec.arena || typeof spec.arena !== 'object') throw new Error('Arena search job is missing its arena object.');
+    const file = path.join(out, 'job.json');
+    fs.writeFileSync(file, JSON.stringify(spec.arena));
+    return expHeapArgs({ experiment: { heapMB: spec.arena.heapMB } }).concat([path.join(ROOT, 'run', 'arena_exp.js'), '--job', file, '--out', out]);
+  }
   if (job.runner === 'spikefoundry/run.js') {
     const file = path.join(out, 'job.json');
     fs.writeFileSync(file, JSON.stringify(Object.assign({
@@ -388,6 +396,14 @@ async function runSpec(job, opts) {
     result = { status: 'done', summary: text, synthetic: false, digest: require('crypto').createHash('sha256').update(text).digest('hex') };
     if (job.runner === 'run/arena-pilot.js') {
       result.research = JSON.parse(fs.readFileSync(path.join(out, 'arena-report.json'), 'utf8'));
+    }
+    if (job.runner === 'run/arena_exp.js') {
+      const research = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8'));
+      const a = job.spec.arena, m = research.metrics || {};
+      const line = ('Search ' + a.id + ' ' + a.arm + ' ' + a.body + ' ' + a.world + ' s' + a.seed + ': score ' + m.score + ' poison ' + m.poison).slice(0, 500);
+      result.summary = line;
+      result.digest = require('crypto').createHash('sha256').update(line).digest('hex');
+      result.research = research;
     }
     if (job.runner === 'run/exp.js') {
       const research = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8'));

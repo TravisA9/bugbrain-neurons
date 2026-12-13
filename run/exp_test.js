@@ -8,7 +8,7 @@ const CHAMP = fs.readFileSync(path.join(__dirname, 'exp_champion_r144.txt'), 'ut
 const job = (o) => Object.assign({ version: 'bb-exp-1', protocol: 1, id: 't', arm: 'control', task: 'o3', phase: 'tune', plan: 'deepURSx3',
   tj: { env: 'seq', params: { source: 'order3', K: 4, nSyms: 300, readIn: 0.01 } }, variant: 'base', k: 3, metric: 'accuracy', strictFlags: true }, o);
 
-check(E.PROTOCOL === 1 && C.EXP_PROTOCOL === 1 && C.ALLOWED.has('run/exp.js'), 'the worker speaks experiment protocol 1 and run/exp.js is on the runner allowlist');
+check(E.PROTOCOL === 1 && C.EXP_PROTOCOL >= 1 && C.ALLOWED.has('run/exp.js'), 'run/exp.js speaks experiment protocol 1 (the worker reports ' + C.EXP_PROTOCOL + ') and is on the runner allowlist');
 check(throws(() => E.validateJob(job({ protocol: 2 })), /protocol 2/), 'a job needing a newer protocol is refused');
 check(throws(() => E.validateJob(job({ variant: 'P.a=1;rm -rf' })), /characters/), 'a variant with shell characters is refused');
 check(throws(() => E.validateJob(job({ version: 'x' })), /bb-exp-1/), 'only bb-exp-1 jobs run');
