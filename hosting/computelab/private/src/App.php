@@ -1274,11 +1274,17 @@ final class App
 
     public function claim(array $worker, int $slot = 0, bool $sequenceExperiment = false, int $studyVersion = 1, bool $inverseExperiment = false, bool $inverseGallery = false, bool $inverseShared = false, bool $inverseComposition = false, bool $inverseSequence = false, bool $arenaPilot = false, bool $arenaTargeted = false, bool $arenaMemory = false): ?array
     {
+        /* Topping up the auto-supply must never make a claim fail: a supply error (a seed clash, a refused spec, a database
+         * hiccup) is logged and the claim goes on with the jobs already queued. Before, any error other than the seed
+         * message escaped as a 400/500 on every claim from every computer. */
         try {
             $this->replenishJobs();
-        } catch (InvalidArgumentException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             if (!$this->isDuplicateSeedMessage($e->getMessage())) {
-                throw $e;
+                error_log('ComputeLab claim: job supply failed (' . get_class($e) . ' ' . $e->getCode() . '): ' . substr($e->getMessage(), 0, 300));
             }
         }
         $this->expireLeases();
@@ -1873,7 +1879,7 @@ final class App
             $this->db->prepare('INSERT INTO jobs (id, project_id, template_id, title, spec_json, code_hash, priority, status, created_at, seed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                 ->execute([$id, $tpl['project_id'], $tpl['id'], $title, json_encode($spec), $this->protocolHash(), $priority, 'queued', $this->now(), $seed]);
         } catch (PDOException $e) {
-            if (in_array($templateId, ['sf-sequence-experiment', 'sf-inverse-experiment'], true) && (string) $e->getCode() === '23000') {
+            if (in_array($templateId, ['sf-sequence-experiment', 'sf-inverse-experiment'], true) && self::isDuplicateKey($e)) {
                 throw new InvalidArgumentException($templateId === 'sf-sequence-experiment'
                     ? 'A sequence experiment already uses that seed.' : 'An inverse experiment already uses that seed.');
             }
@@ -2530,6 +2536,18 @@ final class App
         $st->execute([$jobId]);
         $row = $st->fetch();
         return $row ? ['completedRounds' => (int) $row['completed_rounds'], 'payload' => $row['payload']] : null;
+    }
+
+    /** A true duplicate key (MySQL 1062, SQLite UNIQUE/PRIMARY KEY), not any SQLSTATE 23000 integrity error (NULL in a
+     * NOT NULL column, a foreign key, a value out of range in strict mode), which used to be reported as "already uses that seed". */
+    public static function isDuplicateKey(PDOException $e): bool
+    {
+        if ((string) $e->getCode() !== '23000') {
+            return false;
+        }
+        $driverCode = is_array($e->errorInfo) ? (string) ($e->errorInfo[1] ?? '') : '';
+        return $driverCode === '1062' || stripos($e->getMessage(), 'UNIQUE constraint failed') !== false
+            || stripos($e->getMessage(), 'Duplicate entry') !== false;
     }
 
     public function isDuplicateSeedMessage(string $message): bool

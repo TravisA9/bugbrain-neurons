@@ -174,5 +174,27 @@ check($lab->experimentsReportOn() && $rep['search']['enabled'] === true && $arm[
     '/experiments.json shows per-arm results of each batch');
 check(strpos(json_encode($rep['search']), 'travirtual') === false, 'the report names no computer');
 
+/* ---- claim survives a supply error; only a real duplicate key is a seed clash ---- */
+$dup = new PDOException('SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry');
+$dup->errorInfo = ['23000', 1062, 'Duplicate entry'];
+$nul = new PDOException('SQLSTATE[23000]: Integrity constraint violation: 1048 Column cannot be null');
+$nul->errorInfo = ['23000', 1048, 'Column cannot be null'];
+$rp = new ReflectionProperty(Exception::class, 'code');
+$rp->setAccessible(true);
+$rp->setValue($dup, '23000');
+$rp->setValue($nul, '23000');
+check(App::isDuplicateKey($dup) && !App::isDuplicateKey($nul), 'only MySQL 1062 / UNIQUE counts as a duplicate seed; 1048 does not');
+[$sup, $supDb] = lab($ON);
+$supDb->exec('DROP TABLE task_policies');
+$sw = worker($sup, 'travirtual', ['cores' => 8, 'slots' => 8, 'experiments' => 2, 'memGB' => 31.8]);
+$sup->search()->createBatch(batch());
+$ok = true;
+try {
+    $got = $sup->claim($sw, 0);
+} catch (Throwable $e) {
+    $ok = false;
+}
+check($ok && !$supDb->inTransaction(), 'a claim still answers when topping up the job supply throws');
+
 echo "\n$n checks, $fail failed\n";
 exit($fail ? 1 : 0);
