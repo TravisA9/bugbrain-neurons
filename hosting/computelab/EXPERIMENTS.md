@@ -124,6 +124,15 @@ built in 2.2 s here (ALGORITHM=INPLACE, LOCK=NONE; reads and writes continue). A
   memory; `experiment_max_per_worker` (default 0 = off) caps it further.
 - `/experiments.json` is never served more than 120 s old (`at` is when it was built); `runs` shows `leased`, `oldestLeaseMin`, `maxMinutes`.
 
+## Search runs and reserved seed blocks (all off by default)
+
+Spec kind "search" ({"kind": "external"}): tune-only batches of arms posted by search/es_driver.js to the owner-only
+endpoint /api/v1/search/batch, run as arena lives (run/arena_exp.js, protocol 2) on the search_workers allow-list,
+per-arm results under "search" in /experiments.json. Seeds come from SEED_REGISTRY.md blocks (SEARCH-TUNE reusable,
+SEARCH-CONFIRM single use behind search_confirm_enable + prereg) and are recorded in exp_seed_ledger. config
+seed_reserved_ranges (and the two search blocks) are skipped by freshSeed and by experiment ledger seeds; with no
+ranges set seed picking is unchanged. Full request shapes and config: SEARCH.md.
+
 ## Turning it on (after Travis approves each step)
 
 1. Deploy the coordinator (this branch, after Phase 1 `8e885e1d`). Leave `experiments_enabled` false. Run `upgrade.php` (new tables).

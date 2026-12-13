@@ -1011,6 +1011,43 @@ try {
         header('Location: ' . $base . '/owner', true, 303);
         return;
     }
+    if ($path === '/api/v1/search/batch') {
+        /* Owner-only search driver endpoint (search/es_driver.js). 404 while search_enabled is off; the driver's bearer token
+         * must hash (sha256) to config search_driver_token_sha256. Worker tokens are not accepted here. See SEARCH.md. */
+        if (!$app->search()->enabled()) {
+            coord_json(404, ['error' => 'Not found.']);
+            return;
+        }
+        $token = coord_bearer();
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'local');
+        if (!$app->rateLimit('search:' . $ip, (int) ($app->config['api_per_minute'] ?? 120))) {
+            header('Retry-After: 30');
+            coord_json(429, ['error' => 'Slow down.']);
+            return;
+        }
+        $want = strtolower((string) ($app->config['search_driver_token_sha256'] ?? ''));
+        if ($token === '' || !preg_match('/^[a-f0-9]{64}$/', $want) || !hash_equals($want, hash('sha256', $token))) {
+            coord_json(401, ['error' => 'Owner driver token required.']);
+            return;
+        }
+        try {
+            if ($method === 'POST') {
+                coord_json(200, $app->search()->createBatch(coord_body(65536)));
+            } elseif ($method === 'GET') {
+                $st = $app->search()->batchStatus((string) ($_GET['id'] ?? ''));
+                if ($st === null) {
+                    coord_json(404, ['error' => 'No such batch.']);
+                } else {
+                    coord_json(200, $st);
+                }
+            } else {
+                coord_json(405, ['error' => 'Use GET or POST.']);
+            }
+        } catch (InvalidArgumentException $e) {
+            coord_json(400, ['error' => $e->getMessage()]);
+        }
+        return;
+    }
     if (str_starts_with($path, '/api/v1/') ) {
         $token = coord_bearer();
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'local');

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/compat.php';
 require_once __DIR__ . '/Experiments.php';
+require_once __DIR__ . '/Search.php';
 
 /** Coordinator for shared hosting. SQLite in tests, MySQL/MariaDB on Hostinger. */
 final class App
@@ -487,6 +488,7 @@ final class App
             experiment_id VARCHAR(64) NOT NULL,
             created_at VARCHAR(40) NOT NULL
         )');
+        Search::migrate($this->db, $auto);
         $this->ensureIndexes('jobs', ['idx_jobs_seed' => 'seed']);
         $this->ensureColumn('results', 'seconds', 'INTEGER');
         $this->ensureColumn('design_records', 'arm', "VARCHAR(16) NOT NULL DEFAULT 'designer'");
@@ -1178,6 +1180,10 @@ final class App
     {
         $now = $this->now();
         $this->expireLongExperimentRuns();
+        $this->search()->expireLongRuns(function (string $jobId, string $workerId, string $why): void {
+            $this->noteFailure($jobId, $workerId, $why, true);
+            $this->db->prepare('DELETE FROM leases WHERE job_id = ? AND worker_id = ?')->execute([$jobId, $workerId]);
+        });
         $st = $this->db->prepare('SELECT job_id, worker_id FROM leases WHERE until_at < ?');
         $st->execute([$now]);
         $rows = $st->fetchAll();
@@ -1254,7 +1260,7 @@ final class App
             if ($this->legacySearchPaused((string) $job['project_id'], $spec)) {
                 continue;
             }
-            if (isset($job['template_id']) && ($this->jobTypeRetired((string) $job['template_id']) || $job['template_id'] === 'bb-experiment')) {
+            if (isset($job['template_id']) && ($this->jobTypeRetired((string) $job['template_id']) || $job['template_id'] === 'bb-experiment' || $job['template_id'] === 'bb-search')) {
                 continue;
             }
             $task = is_array($spec) ? (string) ($spec['taskId'] ?? '') : '';
@@ -1318,6 +1324,13 @@ final class App
                     }
                     if ($job['template_id'] === 'bb-experiment') {
                         if ($this->experimentFits($worker, $spec)) {
+                            $expJobs[] = ['job' => $job, 'spec' => $spec, 'shared' => false];
+                        }
+                        continue;
+                    }
+                    if ($job['template_id'] === Search::TEMPLATE) {
+                        /* Search runs: only while search_enabled, only on search_workers, within the per-computer cap and memory rule. */
+                        if ($this->search()->fits($worker, $spec)) {
                             $expJobs[] = ['job' => $job, 'spec' => $spec, 'shared' => false];
                         }
                         continue;
@@ -1608,7 +1621,10 @@ final class App
             if ($status === 'done' && $row['template_id'] === 'bb-experiment') {
                 $this->checkExperimentResult($row, $body['research'] ?? null);
             }
-            if (strlen($raw) > ($row['template_id'] === 'sf-sequence-experiment' || $isInverse || $row['template_id'] === 'bb-experiment' ? 60000 : $maxBytes)) {
+            if ($status === 'done' && $row['template_id'] === Search::TEMPLATE) {
+                $this->search()->checkResult($row, $body['research'] ?? null);
+            }
+            if (strlen($raw) > ($row['template_id'] === 'sf-sequence-experiment' || $isInverse || $row['template_id'] === 'bb-experiment' || $row['template_id'] === Search::TEMPLATE ? 60000 : $maxBytes)) {
                 throw new InvalidArgumentException('Result is too large.');
             }
             if ($row['project_id'] === 'spikefoundry' && empty($body['synthetic'])) {
@@ -1682,6 +1698,9 @@ final class App
                 $research = $body['research'];
                 $this->db->prepare("UPDATE exp_runs SET status = 'done', metric = ?, body_json = ?, worker_id = ?, done_at = ? WHERE job_id = ?")
                     ->execute([(float) $research['metrics'][$research['metric']], json_encode($research), $worker['id'], $this->now(), $jobId]);
+            }
+            if ($status === 'done' && $row['template_id'] === Search::TEMPLATE) {
+                $this->search()->saveResult($jobId, (string) $worker['id'], $body['research']);
             }
             if ($status === 'done') {
                 $this->db->prepare('UPDATE jobs SET status = ?, not_before = NULL WHERE id = ? AND status = ?')->execute(['done', $jobId, 'leased']);
@@ -2551,6 +2570,9 @@ final class App
         }
         for ($try = 0; $try < $tries; $try++) {
             $seed = random_int($lo, $hi);
+            if ($this->seedReserved($seed)) {
+                continue;
+            }
             $check->execute([$seed]);
             if (!$check->fetch()) {
                 return $seed;
@@ -2582,7 +2604,52 @@ final class App
                 return $seed;
             }
         }
+        for ($try = 0; $try < 1000; $try++) {
+            $seed = random_int(1, $extended);
+            if (!$this->seedReserved($seed)) {
+                return $seed;
+            }
+        }
         return random_int(1, $extended);
+    }
+
+    /** Seed blocks kept out of automatic seed picking (fresh job seeds and experiment ledger seeds): config
+     * seed_reserved_ranges ([[lo, hi], ...], SEED_REGISTRY.md blocks, default none) plus the search tune and confirm blocks. */
+    public function seedReservedRanges(): array
+    {
+        $out = [];
+        $all = (array) ($this->config['seed_reserved_ranges'] ?? []);
+        foreach (['search_tune_seeds', 'search_confirm_seeds'] as $k) {
+            if (isset($this->config[$k])) {
+                $all[] = $this->config[$k];
+            }
+        }
+        foreach ($all as $r) {
+            if (is_array($r) && count($r) === 2 && is_numeric($r[0] ?? null) && is_numeric($r[1] ?? null) && (int) $r[1] >= (int) $r[0]) {
+                $out[] = [(int) $r[0], (int) $r[1]];
+            }
+        }
+        return $out;
+    }
+
+    public function seedReserved(int $seed): bool
+    {
+        foreach ($this->seedReservedRanges() as $r) {
+            if ($seed >= $r[0] && $seed <= $r[1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private ?Search $searchObj = null;
+
+    public function search(): Search
+    {
+        if ($this->searchObj === null) {
+            $this->searchObj = new Search($this);
+        }
+        return $this->searchObj;
     }
 
     /** Create an auto job, retrying if a concurrent refill already took the seed. */
@@ -5162,7 +5229,7 @@ final class App
     /** /experiments.json is served when experiments or any inverse compute policy is on. */
     public function experimentsReportOn(): bool
     {
-        return $this->experimentsEnabled() || !empty($this->config['inverse_promotion_audit_gate'])
+        return $this->experimentsEnabled() || $this->search()->enabled() || !empty($this->config['inverse_promotion_audit_gate'])
             || (int) ($this->config['inverse_stall_jobs'] ?? 0) > 0 || (float) ($this->config['inverse_share_max'] ?? 0) > 0;
     }
 
@@ -5279,10 +5346,35 @@ final class App
             return array_slice($seeds, 0, $want);
         }
         $start = max(1, (int) ($this->config['experiment_seed_start'] ?? 5001));
-        $max = (int) $this->db->query('SELECT MAX(seed) FROM exp_seed_ledger')->fetchColumn();
-        $next = max($start, $max + 1);
+        /* Next free seed after the highest ledger seed, ignoring and skipping reserved blocks (seed_reserved_ranges and the
+         * search blocks), so search seeds in the ledger never push experiments past them. No reserved blocks: same as before. */
+        $ranges = $this->seedReservedRanges();
+        $sql = 'SELECT MAX(seed) FROM exp_seed_ledger';
+        $args = [];
+        foreach ($ranges as $i => $r) {
+            $sql .= ($i === 0 ? ' WHERE' : ' AND') . ' NOT (seed BETWEEN ? AND ?)';
+            $args[] = $r[0];
+            $args[] = $r[1];
+        }
+        $mx = $this->db->prepare($sql);
+        $mx->execute($args);
+        $next = max($start, (int) $mx->fetchColumn() + 1);
         $ins = $this->db->prepare('INSERT INTO exp_seed_ledger (seed, experiment_id, created_at) VALUES (?, ?, ?)');
+        $used = $this->db->prepare('SELECT 1 FROM exp_seed_ledger WHERE seed = ?');
         while (count($seeds) < $want) {
+            foreach ($ranges as $r) {
+                if ($next >= $r[0] && $next <= $r[1]) {
+                    $next = $r[1] + 1;
+                }
+            }
+            if ($this->seedReserved($next)) {
+                continue;
+            }
+            $used->execute([$next]);
+            if ($used->fetch()) {
+                $next++;
+                continue;
+            }
             $ins->execute([$next, $id, $this->now()]);
             $seeds[] = $next++;
         }
@@ -5447,7 +5539,8 @@ final class App
         if ($inverse['stalled']) {
             $inverse['note'] = 'The shared inverse designer has not been promoted in ' . $inverse['jobsSincePromotion'] . ' jobs, so its compute moved to other work.';
         }
-        return ['enabled' => $this->experimentsEnabled(), 'protocol' => Experiments::PROTOCOL, 'experiments' => $out, 'inverse' => $inverse,
+        $search = $this->search()->enabled() ? $this->search()->report() : null;
+        return ['enabled' => $this->experimentsEnabled(), 'protocol' => Experiments::PROTOCOL, 'experiments' => $out, 'inverse' => $inverse, 'search' => $search,
             'specErrors' => $loaded['errors'], 'retired' => array_values((array) ($this->config['retire_job_types'] ?? [])),
             'switchedOn' => array_values(array_map('strval', (array) ($this->config['experiments_enable'] ?? []))),
             'catalog' => is_array($catalog) ? $catalog : null, 'at' => $this->now()];
