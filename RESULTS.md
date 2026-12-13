@@ -4576,3 +4576,471 @@ Sources: y240 (linux-pc, done 6:12 PM CT, 4 runs, ~14.2 h wall), 0 errors. origi
 - tacobell: worker Disabled on purpose (stale Oct 30 file); laptop connected (push route) — R114+R115 landed via TacoBell at ~7:18 PM CT.
 ### Queue (R116; run/r116_jobs.js)
 - New: **y243** (0.84, 96 runs, 57.1 slot-h, ~9.5 h wall): generation readout policy on v47. On origin already: y241 (~0.7 h, running) + y242 (~8.1 h). Once y243 lands: ≈ 18 h of linux-pc; well over 12 h.
+
+## R118 (Nov 16, 2026): local readout vs linear probe on v47 book30k; three-factor readout flag (off by default)
+- **Baseline (same life, same split, same seeds k 2944-2946 = y242's; run/r118_probe.js + run/r118_sweep.js).** Brain heldAcc 0.3905 / 0.395 / 0.4005 (mean 0.395; matches y242). Softmax linear probes on the brain's own per-slot binary hidden states, scored on the same held slots (t >= heldFrom, target seq[t+1]): r62-style (AdaGrad 0.5, L2 1e-4, last 20k train slots, 4 epochs) 0.361 / 0.365 / 0.367; full 28k train, L2 1e-4..3e-2, 1-4 epochs: best 0.350 / 0.371 / 0.337; granules only 0.342 / 0.375 / 0.355; one prequential online pass through train + held (the fair online comparison) 0.361-0.369 / 0.353-0.365 / 0.364-0.382. Alignment check: same probe decodes the current symbol 0.996, t+2 0.21. **No gap: the brain's local NLMS readout is 0.02-0.05 above every linear probe of its own spikes.** The old ~0.40 'ceiling' (R62, v35/36 features) is reached by v47 at book30k (y242/y243 0.403-0.417); the probe overfits the 35k-cell code (train 0.85-0.9).
+- **params.readoutRule = 'threeFactor'** (net.js gran3F, sparse path; unset = R83b NLMS, bit-identical, no RNG): dw = g x pre x (t - softmax(rf3Beta x d / granRef)) - lr x rf3Decay x w, g = NLMS step, w in [0, wMax]. book10k tune on k 2950: off 0.386, beta 4 0.371, beta 8 0.392 (default 8). **book30k k 2944-2946: 0.3855 / 0.3835 / 0.398 vs off 0.3905 / 0.395 / 0.4005 (d -0.0063, 0/3, t -2.4); distinct4 0.024 / 0.040 / 0.097 vs 0.076 / 0.046 / 0.103 (more looping, e.g. 'the   the   the').** Not adopted; book300k not run.
+
+## R119 (Nov 17, 2026): why the v47 hidden code tops out, and exact-coincidence granules (P.granExact, off by default)
+- **Diagnosis (book30k, k 2944-2946, dumps + offline readouts).** Brain 0.39-0.40 = the prequential trigram ceiling (0.38-0.40); 4-gram ceiling 0.45-0.46, 5/6-gram 0.47-0.52. Context is present: seq[t-1..t-4] decode linearly at 0.98-0.997 from the hidden spikes. Brain == trigram at every word position; the deficit is inside words (letter 4+: 0.20-0.29 vs 5-gram 0.43-0.58). Random claws: only 18.5% of 3-claw and 2.7% of 4-claw tuples ever occur (4-gram types covered 7.6%), yet homeostasis makes all 32000 granules fire in 2.4% of slots (~785 per slot on partial matches; ~1-2 exact matches). Offline prequential softmax: brain spikes 0.35-0.36; the SAME random layer firing only on exact tuple matches 0.38-0.41; exact 1-4-gram indicators 0.47-0.51; adding the dense context-cell spikes to a clean code drops it to 0.31. Failure = dense, non-specific granule code (and dense context cells: ~280-350 cells active in > 50% of slots), not missing history. Existing knobs fail: granUtility=1 rewires 0 granules in v47 (spike-count utility never low), granRate 1e-4..1e-5 and granInh 0.05-0.5 do not sparsify (homeostasis compensates); cortex lr 0 leaves the code ~unchanged (probe 0.322 vs 0.333 at book10k).
+- **Mechanism.** P.granUtility=2 (utility = exact tuple matches, owner-only credit) + P.granExact=1: granule claw synapses silenced and re-registered as claw lists; a granule fires (suprathreshold drive, held for the rest of the window) only when every claw column fired in the read window (windows reset at teaching events and at each input-symbol onset); no granule homeostasis; never-matching / duplicate granules are recycled onto missed 3-, then 4-letter windows (P.granCo=1). Extras (off unless set): granReserve, granExactHits, granExactCap / granExactColCap (< 0 = self-calibrating), granExactW, granRecruitRate/W0. Tuned only on book10k k 2950.
+- **book30k (9 growths, paired vs v47):** 'old' = granUtility=2,granExact=1,granCo=1: +0.036 (8/9, t 5.8); out-of-sample k 2947-2953 +0.039 (6/6, t 6.4); k 2946 -0.001 (saturated lag column -> hot (x,c20,c20) detectors). Pre-registered 'fin' (+ granExactHits=8 + caps -50 / -5): +0.002 (7/9, t 0.4) -> hits=8 (picked on one 10k seed) hurts at 30k; caps never fired. Generation (genSyms 500) not improved: distinct4 old -0.020 (4/9).
+- **Regressions (k 2951-2953, old | fin vs off):** order3 acc +0.005 | +0.005, K4 identical, seqchoice order2 / cycle identical (no granules), fables4000 +0.032 | +0.030 (3/3), text1000 +0.007 | +0.008 (3/3), book10k held +0.020 (2/3) | +0.014 (3/3). Flag on is bit-identical on memoryK / unifiedR brains; flag off is bit-identical to 48a75246. Not a default change yet.
+
+## R120 (Nov 17, 2026): granExact saturation guard + init dedup (P.granExactGuard, off by default); dense cortex cells diagnosed (denseCeil, predErr: negative)
+- **Guard.** bit 1 = drop duplicate claw tuples at init (k2950: 32000 -> 25068 distinct); bit 2 = self-calibrating lag-column guard (column ignored for tuple matching/recruiting when its window rate > min(0.9, 3 x max source-0 column rate), after 3000 events). Tuned on k2950/k2946 book10k only.
+- **book30k, pre-registered guard=3, 9 seeds (2946 also used for diagnosis):** vs granExact +0.0039 (sd .0096, t 1.24, 4+/5-), vs v47 +0.040 (9/9). Triggers in life on 2946, 2948, 2949, 2952. Post-hoc guard-only (=2): +0.0047 (4+/1-, 4 identical where it never triggers); dedup effect ~ -0.0008. Short tasks (k2951-2953): no task worse (book10k +0.015 3/3, fables +0.004, text +0.001; order3/K4/seqchoice identical). Verdict: safe, small, not significant; keep guard=2 as an optional safety valve, dedup buys nothing.
+- **Dense cortex cells.** 240 go-relays (constant by design) + 56 broadly tuned cortex symbol cells. The tag-5 fan-in claim was falsified by ablation (BB_ABL). Cause: potentiation-only teacher-gated cortex rule (preNorm, no receiver bound) -> cells of the 8 most frequent letters become dense. predErr removes them but heldAcc unchanged (density is a symptom). book30k predErr 1 -0.0115 (1+/8-), 0.3 -0.0001 (4+/5-); short tasks order3 -0.0075 (0/3), K4 -0.004/-0.012. Rejected. denseCeil homeostasis: -0.039 on k2950 book10k, abandoned.
+
+## R121 (Nov 17, 2026): readout sample efficiency is the binding constraint; P.granKal + P.granOneShot (off by default, bit-identical)
+- **Diagnosis (granExact book30k dumps, run/r120/lim1.js, lim2.js).** Brain behaves like the prequential L3 (4-gram) backoff model but 0.023 below it; gap to L5 0.057, mostly at word letters 4-5+. Coverage is not binding (detectors exist for the contexts). L4 contexts seen once before: brain 0.402 vs count model 0.540. Cause: a detector is recruited after its first sighting with target weight ~0.1 on a scale where trained weights reach 750, so first-sighting information is ~1e-4 of useful size; then plain NLMS shares each step equally among old and new granules.
+- **P.granKal=A**: experience-weighted NLMS (per-granule gain a_j = max(0.02, A/(A+n_j)), LTP only; n_j reset on recruit). Pre-registered A=1. book30k vs granExact +0.0024 (7+/2-, t 1.57); short tasks no task worse (book10k +0.010 3/3, fables +0.0065, text +0.001). Seen-once not fixed (.402 -> .394).
+- **P.granOneShot=f**: recruit target weight = f x the readout's own lone-input NLMS step (granLr x granRef x (1-y)). Tune k2950 book10k only (granExact .407, +kal .415): f=1 .391, 2 (step/(1+active)) .405, 0.5 .395, 0.25 .403; with kal: 1 .391, 2 .399, 0.1 .421, 0.05 .427, 0.03 .428, 0.02 .426; 0.05 without kal .422.
+- **Pre-registered granKal=1,granOneShot=0.03** (centre of the 0.02-0.05 plateau). book30k 9 seeds (2944-2949, 2951-2953): vs granExact **+0.0111 (sd .0059, t 5.6, 9+/0-)**, vs granKal alone +0.0086 (8+/1-), vs v47 +0.0471 (9/9). Per seed 2944 .4475, 2945 .4435, 2946 .4175, 2947 .4570, 2948 .4795, 2949 .4635, 2951 .4765, 2952 .4735, 2953 .4750. Offline all-cell probe -0.011 (the brain's own readout is what improves).
+- **Seen-once L4 (9-seed mean; count model .540):** granExact .402, +kal .394, +kal+oneShot .437 (seen 2: .428/.436/.461). Gap cut from 0.138 to 0.103, not closed.
+- **Short tasks (k2951-2953, vs granExact):** order3, K4, seqchoice order2/cycle identical; text1000 0.000 (1+/1-); fables4000 +0.016 (3/3); book10k +0.0185 (3/3). No task worse.
+- **Generation looping:** not fixed (distinct4 +0.014, 4+/3-, n.s.; all 9 samples still loop, e.g. 'the garden the garden'). Caveat: f tuned on k2950 only, single seed; the tune curve is sharp (f>=0.1 hurts).
+
+## R122 (Nov 17, 2026): granOneShot holds on a second seed; generation looping = deterministic argmax limit cycle (no chunk units; fatigue rejected)
+- **granOneShot on k2954 (granExact+granKal=1):** book10k gx .395, kal .398, 0.02 .416, 0.03 .408, 0.05 .416, 0.1 .409; book30k gx .448, kal .456, 0.02 .457, 0.03 .4625, 0.05 .470, 0.1 .469. 0.03 holds (+.013 / +.0145 vs granExact); 0.02-0.1 is one broad plateau (the k2950 dip at 0.1 was noise). Constant kept.
+- **Count model loops too (run/r122/ngen.js, 9 os30 dumps):** the exact backoff n-gram model of the same life, decoded greedily like the brain, loops on 9/9 seeds at every order L1-L6 (distinct4 .002-.378, periods 4-54); sampled p ~ counts: distinct4 .79-.89, no loop. Brain greedy distinct4 .008-.147.
+- **Brain state re-entry (BB_GENDUMP, run/r122/gstate.js):** k2950 greedy generation: the full hidden active set repeats exactly with period 14 (' an eaten  te ') from slot 13 (308/486 slots identical at lag 14; perturbations fall back into the cycle). k2954: exact period-5 'she ' cycle, then a '    ' fixed point (granules identical, Jaccard .91). A limit cycle: nothing in the state marks a phrase as already produced.
+- **Chunk units (run/r122/chunk.js, 3 seeds):** context span per cell (held log-loss of its firing given the last L symbols): granules 3-5 symbols (~90%); ~450-690 non-granule cells reach 6+ but are broadly tuned (top word <= 2% of fires). Word-specific long-span cells: 0 / 0 / 4 of ~3400. No chunk units exist to build a higher level on.
+- **Fatigue (P.granFatigue = c, off by default, bit-identical):** exact detector refractory between symbols for c x its own mean inter-episode interval. k2950 | k2954 10k: c .05 held -.013 | -.004, distinct4 .044->.258 | .056->.093; c .2 -.021 | .000, d4 .089 | .068; c .5 -.042 | -.026. Text stays degenerate. Count-model analogue (nfat.js): same (fixed tau < period inert, larger shifts the period or collapses to spaces). Rejected.
+- **Sampling (existing env genTemp, p ~ output spike counts^(1/T)):** k2950 T0 d4 .044 / wordValid .67; T0.5 .726 / .76; T1 .835 / .56; k2954 T0.5 .573 / .77, T1 .809 / .53. Held acc untouched (life unchanged). Smallest fix: decode from the output distribution, not its argmax.
+
+## R123 (Nov 17, 2026): P.relGrowth: relative growth rules for sized regions (off by default, bit-identical; tools run/r123)
+- **Flag (P.relGrowth = 1, only acts on regions with sizeF > 1):** (a) trophic survival: a neuron below the absolute sc.trophMin survives if it gets >= 0.5 x its fair share (sum over its targets of supply / n inputs); (b) while grid < 1.5 x the 1x grid (sizeF < 2.25) the GRN reads the fixed morphogens at the centre of the 1x site (fate stripes cannot fall between rows); growth cones keep the smooth fields; (c) ceil cone speed; (d) mixing feedforward inhibition x 1x pool / pool. P.relGrowthOff bitmask (1/2/4/8) disables parts for diagnosis. No RNG change; 1x bit-identical (test_core R123 check; k2951 order3/K4/sc_order2/sc_cycle/text1000/fables4000 identical to the base).
+- **Size sweep (test_core block-2 probe, 8 seeds, deepURSx3, score):** K4 relGrowth 0.951-0.966 at every size 1-4x incl. 1.05-1.35x where si0/si1 give 0.00-0.95 (1.2x: si0 0.002, si1 0.000, rg 0.961; 0 silent inputs everywhere); 2.5x/3x/4x si0 0.58/0.32/0.16, si1 0.96/0.95/0.95, rg 0.97/0.96/0.95. K8: rg 1.05-2x 0.87-0.92 (si1 0.06-0.86 at awkward sizes), but 2.5x/3x/4x rg 0.86/0.81/0.82 < si1 0.91/0.88/0.90.
+- **Decomposition:** trophic part essential (4x without it 0.00-0.03); snapping the morphogen fields for growth cones too cost 4x/3x seed 11 0.79/0.81 (0.96 without); si+rg at 3x K8 with snap = 0.80, without = si1 exactly -> snap kept only < 2.25x. At exact 4x si+rg == si bit-for-bit: si already contains rg's growth fixes; si's extra plasticity / budget scaling (lrF8/16, postCap, recvBudget, divRep/Reach, thinF) is what K8 and book need at >= 2.5x.
+- **Book (heldAcc = held-out next-char accuracy on 2000 held symbols; k2951/2952/2953 paired vs 1x .454/.438/.439):** book10k 2x_rg .435/.484/.421 (1+/2-), 4x_rg .447/.465/.351 (1+/2-), 2x_si .398/.407/.433 (0/3), 2x_si+rg .452/.489/.380 (1+/2-), 4x_si .461/.488/.446 (3+/0-, mean +.021). book30k 4x_si .475/.528/.476 vs 1x .4765/.4735/.475 (2+/1-, mean +.018, all from k2952). Bigger brains do not reliably learn more: only k2952 gains consistently.
+- **Verdict:** relGrowth is the growth half of size scaling (no collapse, no unwired inputs at any size, and it fixes awkward sizes si does not); it is not enough alone for learning at >= 2.5x. Use with scaleInvariant (si+rg).
+
+## R124 (Nov 17, 2026): why bigger brains do not reliably learn more on book: lag-column activity; P.lagHomeo (negative, off by default)
+- **Diagnosis (run/r123/bookdiag.js reproduces r42 heldAcc exactly; book10k, heldAcc = held-out next-char accuracy on 2000 held symbols).** heldAcc follows how many letter columns each lag (claw) source has active per read window. Healthy brains have about 1: 1x k2951/2953 and 2x_rg k2952 0.94-0.99 for all 3 lag sources, with 4.2 active exact granules per teaching event and NLMS step about 1.1. Hot brains: 2x_si k2951 0.98/2.94/3.34 (context-region rates .04-.10 vs .025, 10.2 active granules, step .38, .3975) and 2x_si k2952 3.9/4.4/6.4 (39 active, step .007, .407). Cold: 4x_rg k2953 0.70/0.62/0.62 (2.5 active, half the exact matches, .351). k2952 at 1x has one stuck-on lag column (window rate 1.00) and scores .438; its scaled growths without that defect score .48-.49. So that seed's apparent scaling gain is an escape from a 1x growth defect, not added capacity.
+- **Not the cause:** granule count. granN 64000 vs 32000 gives +.0045 (1x k2951), +.009 (1x k2952) and +.0095/+.008 (2x_si), so capacity is not binding at 10k. Readout normalization amplifies the problem (NLMS step ~ 1/active input power) but is not its source. granExactGuard=2 rescues the one-stuck-column case (k2952 1x .438 -> .4605) but hurts hot 2x_si (.3975 -> .3745, .407 -> .3885), where 4-13 columns saturate.
+- **P.lagHomeo = eta (threshold homeostat on lag-column cells; both variants pre-registered; negative).** v1 (P.lagHomeoCol=1, one offset per column, target = the same letter's source-0 window rate, eta .02): book10k 1x .267/.283/.289 (off .454/.438/.439), because it drives the lag columns cold. v2 (one offset per lag source, target 1 active column per window, eta .001): 1x .457/.278/.417; 2x_rg .442/.474/.444; 2x_si .401/.448/.390; 4x_si .463/.488/.445 (unchanged). On k2952 1x, sources 2/3 reached the -1 clamp (thresholds lowered) while their window activity fell to 0.29/0.27. Activity is non-monotone in threshold, so a threshold homeostat cannot hold it. Rejected.
+
+## R125 (Nov 17, 2026): P.lagWTA (k-winner-take-all per lag source on the claw hits; pre-registered k=1; negative, off by default)
+- **Mechanism (as implemented):** in each read window, only the first k letter columns of each lag source to fire count as claw hits for the exact granules (latency WTA). This acts on the lag-cell -> granule interface, not as an inhibitory pool in the network dynamics; the lag cells keep firing for every other target. It is size-independent by construction.
+- **book10k (heldAcc, k2951/2952/2953):** 1x .454/.377/.441 (off .454/.438/.439); 2x_si .404/.391/.424 (off .398/.407/.433); 2x_rg .435/.484/.421 (= off); 4x_si .461/.488/.446 (= off); 4x_rg k2953 .351 (= off, cold). The short tasks that finished were identical to the base. Fails no-task-worse: on k2952 1x the stuck-on column fires first in every window and wins. First-to-fire selection is wrong when a column carries no information, and WTA cannot help cold brains.
+- **Status:** a lag source that fires for many letters at once is still the measured cause of bad scaled growths. Neither a threshold homeostat nor first-spike WTA fixes it. An untested next candidate is a WTA that ranks columns by specificity (window rate relative to the letter's source-0 rate) rather than by latency. Of the size-scaling arms, only 4x_si and 2x_rg stay near the healthy ~1 column per window; bigger brains still do not reliably beat 1x (book10k 4x_si 3+/0-, mean +.021; book30k 2+/1-, gain from k2952 only).
+
+## R126 (Nov 17, 2026): P.fanInBudget: size-independent afferent budget (pre-registered; negative, off by default; tools/data run/r126)
+- **Lead (/workspace/ratios/RATIOS.md):** under relGrowth, in-region (sheet) fan-in grows about N^1.3 with size (cortex 97 -> 466 at 4x). Hypothesis: a fixed per-type afferent budget equal to the 1x mean keeps bigger brains in the 1x activity regime.
+- **Flag (P.fanInBudget = 1, used with relGrowth; acts only when sizeF > 1, so 1x is identical by construction; no RNG change):** at growth time, after synapses are placed and before normE/normI, a 1x reference growth of the same genome and seed gives each hidden cell type its mean in-region fan-in B. Each cell of a type whose mean is above B keeps its **strongest (largest |w|)** inputs, ceil(n x B / mean) of them. Tracts and granule claws are not touched. v1, as registered, used one pooled |w| ranking. It dropped every inhibitory input (cortex inhibitory in-degree 4.5 -> 0, 19% of cells always on; 4x K4/K8 0.000). v2 (re-registered before testing) uses separate excitatory and inhibitory budgets and is the committed version.
+- **Fan-in (run/r126/fan.js, seed 5, in-region afferents per cell, cortex / context / context 2 / context 3):** 1x 90.7 / 25.6 / 24.7 / 23.3; 2x fib 96.0 / 25.9 / 25.8 / 24.6; 4x rg 401 / 74.5 / 82.2 / 76.3 -> 4x fib 76.1 / 25.5 / 24.7 / 23.7. In-region fan-in is flat. Fan-in including tracts still grows (context 4x 65 vs 1x 35) because tracts are outside the budget.
+- **Size sweep (test_core block-2 probe, seeds 5/11/23/37, score):** K4 1.2x .956/.963/.969/.963, 2x .975/.963/.969/.969, 2.5x .969/.969/.944/.969, 3x .875/.956/.894/.887, 4x .925/.906/.919/.869 (rg ~0.95-0.97). K8 1.2x .906/.919/.919/.900, 2x .700/.700/.700/.706 (rg .87-.92), 2.5x .700/.700/.706/.706 (rg .86), 3x .681/.662/.688/.681 (rg .81), 4x .694/.662/.656/.681 (rg .82). Worse than rg alone at every size >= 2x.
+- **Book (heldAcc = held-out next-char accuracy on 2000 held symbols; k2951/2952/2953 paired vs 1x .454/.438/.439):** book10k 2x rg+fib .213/.237/.269 (0+/3-), 4x rg+fib .021/.045/.031 (0+/3-). 1x is identical (no-op; test_core R126 check), so the cross-task no-task-worse check holds trivially at 1x.
+- **Mechanism (bookdiag, 2x k2951):** the context regions go nearly silent (rate .0017 vs .025). The lag sources have 0 active columns per window and there are 0 exact granules, so the readout runs on cortex alone. Context afferents per cell (seed 5): env inputs are not cut (.63 at 2x with or without the flag); in-region excitatory 36.7 -> 21.8 and inhibitory 5.5 -> 3.5; post-normalisation totals are similar to rg. Why the pruned sheet goes silent is not pinned down (likely the fewer, larger re-normalised synapses and the unchanged larger tract input).
+- **Verdict:** a flat in-region fan-in by strongest-input pruning is size-independent but harmful. Rising sheet fan-in is not shown to be the cause of poor scaling in this form. Bigger brains still do not reliably beat 1x. Untested: nearest-input selection, and budgeting tracts as well.
+- **Mechanism (R126b; run/r126/fibdiag.js, k2951, 2x, book1k, one seed; afferents after normE/normI, drive per substep in life).** The selection deletes a pathway, not excess synapses. Lag-1 column cells (cortex) get excitatory input from their own column (recurrent, sameCol) and from the same letter's source-0 column (feed-forward). Afferents per cell, sameCol + feed-forward: 1x 3.39 + 2.35; 2x rg 8.49 + 3.40; 2x rg+fib 6.27 + **0**. The recurrent count grows with column size, so it alone exceeds the 1x budget. Feed-forward weights are a constant 0.986x the recurrent ones (ratio p10-p90 .9865-.9866), so "strongest |w|" removes every feed-forward synapse. In 1802 of 2781 context cells all in-region excitatory weights are equal, so selection there reduces to the index tie-break. Result: the lag-1 columns can never ignite (rate .037 -> 0). The context lag-2/3 columns lose their in-region trigger input too (6.7 -> 0.9 per cell; rate .039 -> 0). Context non-column cells then get drive only from env inputs (column/in-region drive .74 + 1.0 -> 0; rate .023 -> .002), and there are no exact granules. Post-normalisation E totals are unchanged (lag cells 45 vs 45) because normE re-scales the surviving recurrent synapses. That is why totals looked similar. Source-0 columns, which get env input, are unaffected (rate .0315 both). heldAcc (book1k) rg .360 vs fib .235.
+- **Implication for a scale-invariant wiring rule:** conserve fan-in per afferent pathway (presynaptic population: feed-forward letter input, own-column recurrence, other in-region, tract), not per postsynaptic type. Within a pathway, select by an unbiased rule (random or nearest), not by |w|. Growth weights carry no usefulness signal at birth (equal or a fixed genome margin). Relevant beyond fanInBudget: plain rg already shifts the lag-1 feed-forward:recurrent count ratio from .69 (1x) to .40 (2x), because own-column recurrence grows with column size. That is a candidate cause of the hot/cold lag columns at scale (R124), still untested.
+
+## R127 (Nov 17, 2026): P.pathBudget: in-degree held per afferent pathway (pre-registered; partial: growth fixed, learning not better; off by default; tools/data run/r127)
+- **Flag (P.pathBudget = 1, with relGrowth; only regions with sizeF > 1, so 1x is identical by construction; no RNG):** pathway = (presynaptic hidden cell type, sign) into a postsynaptic cell type. Examples: letter column (type 16) -> lag column (type 18) = feed-forward; 18 -> 18 = own-column recurrence; other in-region types; inhibitory types. A 1x reference growth (same genome, same seed) gives each pathway's mean in-degree B. Every cell keeps ceil(n x B / mean) inputs of each pathway that grew above B. Selection is **random within the pathway** (deterministic hash of seed, pre and post), never by weight. Sensory/arrival inputs, tracts and claws are untouched. test_core R127: 35 pathways with >= 2 inputs; max 2x/1x in-degree ratio 3.12 off -> 1.17 on.
+- **Ratio/fan-in (k2951 growth, per lag-1 cell):** feed-forward:recurrent count 1x .693; rg 2x .40, 4x .536; pb 2x .782, 4x .747 (ceil rounding of small counts lifts the feed-forward count 2.35 -> ~3). Lag-1 excitatory in-degree 1x 5.74; rg 11.9 / 25.9; pb 6.86 / 6.85. Cortex non-column excitatory 124; rg 218 / 616; pb 126 / 142.
+- **Tracts:** each arrival cell gets exactly one source column at a constant total weight (29.8; cortex 2 columns, 60.0) at 1x and 4x; only the cells per column grow (5 -> 19, at w/S each). So tracts are already a clean pathway. The existing P.thinF=2 (re-thins S at constant total) changes nothing: pathBudget+thinF book10k 2x is identical to pathBudget, and 4x .455/.407/.3955 has the same lag columns. Extending pathBudget to tracts is not needed.
+- **Size sweep (seeds 5/11/23/37, score):** K4 1.2x .963/.969/.956/.963, 2x .956 x4, 2.5x .963/.963/.969/.963, 3x .963/.944/.956/.956, 4x .938/.950/.944/.944. K8 1.2x .919/.894/.919/.906, 2x .844/.887/.825/.919, 2.5x .819/.912/.844/.806, 3x .900/.869/.875/.912, 4x .906/.900/.894/.900. Compared with rg alone (K8 2.5x/3x/4x .86/.81/.82): better at 3x/4x, similar at 2x and 2.5x; 4x K8 now equals si1 (.90).
+- **Book (heldAcc = held-out next-char accuracy on 2000 held symbols; k2951/2952/2953 paired vs 1x .4535/.438/.4385):** book10k pb 2x .4395/.442/.446 (2+/1-, mean -.001); pb 4x .4585/.4075/.3985 (1+/2-, mean -.022). rg alone: 2x .435/.4845/.421, 4x .4465/.465/.351.
+- **Lag-column activity (columns per read window, sources 1/2/3):** 1x .98/.98/.98 and .94/.95/.94 (k2951/2953). pb 2x .98x3 / .99/1.46/1.47 / .95x3. pb 4x .98x3 / .99/1.27/1.28 / .95/1.73/2.18. rg 4x k2953 was cold (.70/.62/.62); pb makes it hot instead.
+- **Mechanism of the remaining failure (k2953 4x; run/r127/fibdiag.js with BB_COLSTAT=1, fibtype.js):** the heat is one stuck column per lag source (src2 '-9200' active in 92% of windows, src3 '9200' 91%, run 12.6 windows vs ~6), not general heat. Those columns have no or little inhibition: src2 '-9200' has 0 interneurons and 0 inhibitory synapses per cell. Interneurons per column are 1-4 at 1x and 0-13 at 4x, identical in rg 4x, so the defect comes from growth, not from pathBudget. It is an edge column (x 1.31-1.41). The interneuron (type 20) stripe starts at x 1.425 at 4x, against 1.35 at 1x (inside the column). Everything else matches 1x: feedback-loop structure (interneuron own-column share .5714 at both sizes), trigger specificity (trigger cells see only the right letter, share 1.000) and per-cell in-degrees. k2952 is a different failure: its stuck columns (1x '-5200' in src1 90%; pb2x '9200' in src2/3 45%) are normally inhibited (3-8 interneurons).
+
+## R128 (Nov 17, 2026): stuck lag columns at scale: mechanism; P.fateSnap (negative), P.colInh (diagnostic, off by default; tools run/r128)
+- **Mechanism (k2953 4x pathBudget, sw/fibdiag.js BB_COLSTAT + sw/fibtype.js):** the stuck-on lag column is the edge column of the src1/src2 shift register and has 0 dedicated interneurons. Column termination is a coincidence gate (interneuron gets own-column E 16/28 + symbol-onset 12/28, threshold gap 19.8): without it the column never resets. Cause in growth: with relGrowth, division reach stays 1 site, so at 4x clones spread half the physical distance per division step; the edge is reached late and fated differently. thinF=2 is a no-op (tracts are already one-column-per-cell at constant total weight).
+- **P.fateSnap = 1 (snap GRN morphogen reads to 1x sites at every size):** negative, orphan columns unchanged. relGrowthAlpha (trophic): no effect.
+- **P.colInh (post-hoc rewiring, diagnostic only):** v1 (add nearest interneurons) fails: donated interneurons get 8/28 own-column E and never fire. v2 (move dedicated interneurons from neighbouring columns, donor keeps >= half) and v3 (also columns below 0.5 x the 1x inhibitory in-degree) fix the stuck columns. pathBudget+colInh=3 heldAcc (k2951/2952/2953): book10k 4x .455/.4055/.452 vs 1x .4535/.438/.4385 (2+/1-), 2x .4395/.4405/.446 (2+/1-); book30k 4x .4795/.444/.4805 vs 1x .4765/.4735/.475 (2+/1-), 2x .4615/.4775/.4785 (2+/1-). k2952 stays hot (1.27-1.47 active cols/window). Not adopted: it prescribes the fix after growth.
+
+## R129 (Nov 17, 2026): P.rgDiv: growth-native fix: division reach/repeats scale with size (off by default, bit-identical)
+- **Flag (requires relGrowth, sizeF > 1):** rgDiv=1: divReach = max(gene, ceil(sqrt(sizeF))); rgDiv=2 also divRep = max(gene, ceil(log2 sizeF)). These are the two si growth parts; clones then cover the same relative extent as at 1x. No RNG change at 1x; test_core R129 check (default 0, 1x no-op, 0 orphan type-18 columns at 2x).
+- **Growth check:** 0 orphan and 0 weak lag columns for k2951-2953 at 2x and 4x (fibtype ORPHANS), with no post-hoc rewiring.
+- **Book (relGrowth+pathBudget+rgDiv, heldAcc on 2000 held symbols, k2951/2952/2953 paired vs 1x):** book10k 4x rgDiv=1 .451/.489/.4465; rgDiv=2 .4625/.4925/.447 vs 1x .4535/.438/.4385 (3+/0-, mean +.026, best so far); 2x rgDiv .4535/.493/.4355 (1+/1=/1-). book30k rgDiv=2 4x .478/.526/.4765 vs 1x .4765/.4735/.475 (3+/0-, mean +.019, mostly k2952); 2x .4745/.523/.4695 (1+/2-, mean +.0145).
+- **Lag columns:** healthy on all seeds at 4x incl. k2952 (.99 active cols/window x3 sources), so rgDiv also fixes the k2952 hot-column failure at scale. The k2952 1x stuck column (src1, normally inhibited) is a 1x growth defect rgDiv cannot reach (sizeF=1).
+- **Verdict:** growth that scales its division reach with size grows a correct shift register at every size; with pathBudget the 4x brain beats 1x on all 3 seeds on book10k and book30k. Generalization (cross-task, K4/K8) in R130.
+
+## R130 (Nov 18, 2026): does rgDiv generalise? cross-task at 2x/4x, 8x book, ablation; candidate single setting rd2rb16 (no new code; tools run/r130)
+Scores: cross-task 'mean' fitness (0-10) from run/r42.js, book heldAcc on 2000 held symbols; all paired k2951/2952/2953 vs 1x (sw/xtab.py prints the full table from sw/out/x*.jsonl).
+- **rd2 = relGrowth+pathBudget+rgDiv2:** K4 2x/4x = 1x (9.85-9.875); order3 2x -.05, 4x -.017; text1000 2x +.135, 4x +.165 (3+/0- each); fables4000 2x +.12 (1+/2-), 4x +.26 (3+/0-). seqchoice FAILS: sc_order2 1x 7.35/7.08/6.60 -> 2x 4.75/3.63/4.46, 4x 5.45/3.38/5.92; sc_cycle 4x k2952 2.95.
+- **seqchoice at size is fragile under every growth setting (2x, d vs 1x):** plain sizeF order2 -5.3 (collapse), rg -2.9, rg+pb -3.6, rg+rgDiv2 -1.1, si+rg -.80; 4x rg+rgDiv2 -2.55, si+rg -.39 but sc_cycle -2.54. pathBudget is not the cause (it only cuts the striatum's own recurrence); rgDiv is the main growth fix.
+- **rule parts (existing flags):** recvBudget2+postCapRel1.5 (receiver cap) is the useful part; trophic bit 8 (teacher-rule fan-eq) costs K4/order3 at 4x (-.09); trophic 16 (reward-rule fan-eq) only touches reward learning. **rd2rb16 = rd2 + trophic=16 + recvBudget=2 + postCapRel=1.5**: sc_order2 2x -.60 (5.61/7.06/6.57), 4x -.53 (6.89/6.88/5.68); sc_cycle 2x +.40, 4x +.32; K4/order3/text1000/fables4000 and book10k bit-identical to rd2 (teacher tasks untouched): book10k 4x .4625/.4925/.447 vs 1x .4535/.438/.4385 (3+/0-, +.026). Best single setting found; NOT no-task-worse: sc_order2 stays ~.55 below 1x (0/3 seeds at 2x and 4x).
+- **thinF=1 ('all'-tract thinning p/f):** bit-identical on book; seqchoice not fixed (order2 -1.5/-1.7). **allMax=16** (action-cell cortex fan-in at 1x level): not fixed (rgrd2 -1.6; rd2rb16 -.53/-.37, sc_cycle worse). Both documented negatives.
+- **8x book10k (rd2):** k2951 .460 (4x .4625), k2952 .494 (4x .4925): flat from 4x to 8x (1x .4535/.438). 8x peak RSS ~4.6 GB.
+- **Ablation book10k 4x (vs 1x .4535/.438/.4385):** rg alone .447/.465/.351; rg+pb .4585/.4075/.3985; rg+rgDiv2 (no pb) .4555/.4775/.4395 (3+, +.014); rg+pb+rgDiv1 .451/.489/.4465; rg+pb+rgDiv2 .4625/.4925/.447 (+.026); division genes only, no relGrowth (sc.divReach=2,sc.divRep=2) .4525/.479/.4385 (+.013). rgDiv's division reach/repeats carry most of the gain; pathBudget adds ~+.012 at 4x and keeps order3 at 4x (rg+rgDiv2 without pb: order3 4x -.26, 0/3).
+
+## R131 (Nov 18, 2026): seqchoice at size = dead arms from a larger initial arm bias; P.anSize, P.anSelf (self-calibrated exploration; off by default, bit-identical; tools run/r131)
+- **Probes (sw/scprobe.js one life with per-trial records, sw/scarm.js per-arm wiring, sw/spana.py; k2951-2953, 1x vs 2x/4x):** order-2 context reaches the striatum at every size (ridge decode of the right arm from striatal spike counts 0.99-1.00 at 1x and 2x; first-order ceiling .75). The striatum->output weights do not learn (|dw| = 0); learning is in cortex->striatum. Failure = DEAD ARMS: arms that are never chosen are never credited. 1x: the 2 rarest arms die (acc ~.71, near the .75 first-order ceiling); failing 2x seeds: 4 of 6 die. The cause is a larger initial arm bias: first-30-trial output-spike share max/mean 1x 1.9/1.9/3.2, 2x 4.1/5.0/2.1 (one arm .84 of all output spikes); arm-pool rates 1x 1.0-5.8, 2x 0.2-17.5 spikes/cell/trial; first-50-trial choice entropy 1x 1.8-2.4 bits, 2x 1.4-1.9.
+- **Wiring of the action cells (the cells projecting to the outputs):** no inhibition at any size; striatal E fan-in ~100 (1x) -> ~200 (2x) -> ~350 (4x) (pathBudget brings it back to ~100), cortex fan-in 15-17 -> ~100 -> ~190 (the 'mixing -> striatum' tract: 636 -> 7991 -> 33620 synapses for k2952); weights are normalised per receiver.
+- **Negatives:** zeroing the inhibitory striatum->output synapses that appear at size (0 at 1x, 1-4 per arm at 2x): no help. thinF=1 (halves the action-cell cortex fan-in): no help. allMax=16 (cortex fan-in at the 1x level; with pathBudget both fan-ins at 1x): not recovered. Faster arm-pool homeostasis (pl.rcvHomeo@striatum .036/.072, plan .018): the hot pool (17.5 -> 7.4 over the life at .018) still dominates; order2 gap unchanged (-.4..-.6).
+- **Exploration (pl.actNoise@striatum, plan 8):** 16 at 1x -.24, 2x/4x rd2rb16 -.35/+.34 (3 seeds); the size gap closes with more exploration.
+- **P.anSize=1** (noise x sqrt(largest region sizeF); 1x unchanged): sc_order2 8 seeds paired vs 1x (mean 6.84): 2x -.09 (se .39, 4+/4-), 4x +.37 (se .29, 6+/2-); vs rd2rb16 2x +.20 (7+/1-), 4x +.55 (7+/1-).
+- **P.anSelf=1** (noise x sqrt(max/mean of the outputs' recent spike rates), EMA 4000 substeps; acts at every size, no size knob): sc_order2 8 seeds 1x -.08 (se .13, 4+/4-), 2x (with rd2rb16) +.14 (se .27, 5+/3-), 4x +.09 (se .27, 5+/3-); vs rd2rb16 2x +.43 (se .14, 7+/1-), 4x +.27 (6+/2-); vs anSize 2x +.23, 4x -.28 (1+/7-). sc_cycle 3 seeds 1x +.15, 2x +.57, 4x +.33. Teacher tasks and book unchanged (the action noise only runs where pl.actNoise drives action columns): order3/K4/text1000/fables4000 k2951 identical at 1x and 4x.
+- **Caution:** sc_order2 is chaotic: a float-level change of the noise (8x2 vs 16) moves a seed by up to 1.2 points. Differences below ~0.5 on 3 seeds are noise; the decisions above use 8 seeds.
+- **Best single setting (one fixed setting, all sizes):** relGrowth=1, pathBudget=1, rgDiv=2, trophic=16, recvBudget=2, postCapRel=1.5, anSelf=1. At 1x it is bit-identical to the base on teacher tasks and neutral on seqchoice (anSelf -.08 order2, +.15 cycle). At 4x, vs 1x: book10k .4625/.4925/.447 (3+/0-, +.026), book30k .478/.526/.4765 (3+/0-, +.019), text1000 +.165 (3+), fables4000 +.26 (3+), K4 =, order3 -.017 (9.675 x3 vs 9.675/9.7/9.7), sc_order2 +.09 (8 seeds), sc_cycle +.33. 8x book10k (rd2, same on book) .460/.494/.450: flat from 4x.
+- **sc_cycle 8 seeds (k2951-2958, paired vs 1x mean 9.20):** anSelf 1x +.16 (se .05, 7+/1-); best setting 2x +.36 (se .17, 6+/2-), 4x +.10 (se .20, 5+/3-).
+- **book10k 2x best setting:** .4535/.493/.4355 vs 1x (1+/1=/1-; at 2x rgDiv=2 equals rgDiv=1, log2 2 = 1).
+
+## R132 — validation of the best setting, why 8x is flat, readout one-shot tests (book, heldAcc on 2000 held symbols)
+- **Validation, best setting 4x vs 1x (paired):** book10k 11 seeds (k2951-2961) mean +.0208 (se .0066), 10+/1-; without k2952 +.0174 (se .0063), 9+/1-.
+  book30k 7 seeds: k2951-53 .4765/.4735/.475 -> .478/.526/.4765; k2954-57 .4625/.4465/.498/.4515 -> .481/.4585/.5065/.4685; mean +.0159 (se .0066), 7+/0-;
+  without k2952 +.0098 (se .0030), 6+/0-. The gain is real beyond k2952.
+- **8x is flat:** book10k (rd2) .460/.494/.450 vs 4x .4625/.4925/.447; book30k k2951 .471 / k2953 .484 vs 4x .478/.4765 (mean +.0003).
+  Granule stats identical at 4x and 8x: rewired 3.9k (book10k) / 6.7k (book30k) of cap 32000, capped 0, ~4-4.4 active granules per event,
+  lag columns healthy. Distinct contexts book30k k2951: 2260 order-3, 6464 order-4 -> pool covers them; granN 64000 at 4x book10k: d 0/+.009/-.0005 (null, as pre-registered).
+- **Count-model ceiling (sw/countmodel.js, online backoff order-n on the same stream):** the brain at 4x/8x ~= the ORDER-3 count model
+  (book10k 2956 o3 .4935 / brain .4935; book30k 2951 .4845/.478, 2952 .521/.526, 2953 .4745/.4765) and below order 4/5 on book30k by .02-.03
+  (o4 .509/.5295/.496). Binned by how often the 4-letter context was seen before: seen-once contexts brain ~= count3 (.44-.49) << count4
+  (.525-.60); 5+ near count4. On book10k count4 ~= count3 in the seen-once bin, so book10k is data-limited; book30k is readout-limited.
+  => 8x adds cells the representation does not need; the limit is how fast the readout trusts a rarely seen specific context.
+- **granOneShot .1 (book10k 4x k2956-58):** d -.005/-.0035/+.0075 (null; pre-reg +.005..+.02 refuted).
+- **P.granNeg=1 (new flag, signed readout weights in granKalStep):** book10k d -.002/-.004/+.002, book30k d -.006/-.0055. Refuted: non-negativity is not the limit.
+- **granOneShot 1 (full lone-input NLMS step on recruit), book30k 4x:** .4465/.436 (d -.0315/-.0405). Seen-once bin UP (2951 .47 -> .554, near count4 .599;
+  2953 .461 -> .489) but 5+ bin DOWN (.48 -> .425, .523 -> .469): a strong first-sighting weight is not averaged down for frequent contexts.
+  granOneShot 2 (self-calibrated NLMS share): .474/.4545 (d -.004/-.022).
+- **P.granKalLTD=1 (new flag, experience-weighted split for false alarms too) + os1:** .456/.451 (d -.022/-.0255; +.01/+.015 vs os1 alone): 5+ recovers only
+  partly (.425 -> .442). Pre-reg refuted. os .3 + kalLTD: .4745/.4595 (d -.0035/-.017).
+  All one-shot variants trade the seen-once bin against the 5+ bin in the single linear readout; none is net positive. Flags kept off.
+- Tools: sw/countmodel.js (count ceilings, bins, brain hits by bin), bookdiag.js saves per-held hits.
+
+## R133 — fast one-shot trace on the granule readout (P.granFast) — PRE-REGISTRATION (written before any run)
+Mechanism: each granule -> output synapse gets a fast trace E (the granule's own running next-symbol frequency, step 1/observations; a recruit starts
+with its recruiting symbol) added to the effective weight as g_j x E x granRef / xbar, g_j = A/(A+n_j) from granKal's experience count (no new constant),
+xbar = running mean granule activity. The slow granKal update never sees the fast part. Off = bit-identical, no RNG.
+Predictions (best setting + granFast=1, paired vs best setting at the same size/seed):
+- book30k 4x: net >= +.005; seen-once 4-letter-context bin rises toward count4; 5+ bin drops by no more than .005.
+- book100k: the headroom check (count o5/o6 ~.53-.58); expect a gain at least as large as book30k.
+- If it works: 8x > 4x on book30k/100k would be the headline (size usable once the readout learns rare contexts fast).
+Procedure: tune on <= 2 seeds (k2951, k2953 book30k 4x), confirm on new seeds (k2954-2957), then cross-task (order3, seqchoice 8 seeds, K4, text, fables) and 1x/4x/8x.
+If negative: at most one principled variant, then stop.
+
+### R133 results (P.granTrace; the flag was first wired as "P.granFast", which clashed with the existing I106 engine flag granFast (default 1);
+renamed to granTrace before commit; I106 is bit-identical on/off, and a P.granTrace=1 rerun reproduced the book10k 1x k2956 run hit-for-hit)
+Implementation note: with granGain on (default), ws = psi x U is rewritten at every teaching event, so the fast part is added there as psi x FA.
+- **book30k 4x (pre-registered test), heldAcc vs best setting:** tune seeds k2951 .478 -> .4955 (+.0175), k2953 .4765 -> .493 (+.0165); no knob was tuned.
+  New seeds k2954 .481 -> .4945 (+.0135), k2955 .4585 -> .4675 (+.009), k2956 .5065 -> .516 (+.0095), k2957 .4685 -> .477 (+.0085).
+  6 seeds: +.0124 (se .0016), 6+/0-. Pre-registered net >= +.005: MET.
+- **Bins (vs best 4x, seeds with saved hits):** seen-once 2954 .441 -> .473, 2955 .487 -> .524, 2956 .506 -> .523, 2957 .524 -> .528 (count4 .527/.545/.585/.548);
+  5+ .518 -> .523, .472 -> .472, .54 -> .54, .481 -> .485 (no drop; pre-registered <= .005 drop: MET). The 2-4 bin gains most: .501 -> .55, .517 -> .533, .516 -> .555, .514 -> .52.
+- **Count-model reference:** granTrace 4x is now ~ the ORDER-4 count model (o4 .509/.496/.494/.4725/.525/.4795 vs .4955/.493/.4945/.4675/.516/.477; mean -.006),
+  up from ~order-3 before.
+- **Sizes (book30k, granTrace):** 1x .496/.483/.474/.4615/.5135/.4635 (base 1x .4765/.475/.4625/.4465/.498/.4515: +.0136, se .0016, 6+/0-);
+  4x - 1x with granTrace +.0087 (se .0031, 5+/1-; without trace +.0098) -> the size gain survives, the trace adds on top at every size.
+  8x k2951 .492, k2953 .492 vs 4x .4955/.493: 8x still flat (no headline).
+- **book100k 4x k2951 (headroom check):** best .4955 -> granTrace .504 (+.0085). Bins: seen-once .551 = .551, 2-4 .521 -> .596, 5+ .498 -> .50 (count4 5+ .52).
+  Count model 100k: o3 .49, o4 .527, o5 .5335. At 100k 79% of held letters are in the 5+ bin, where the brain is still at count3 level: the
+  remaining gap there is the slow weights on frequent contexts, which the trace (gated 1/(1+n)) does not touch. The pre-registered "at least as large as book30k": NOT met (+.0085 vs +.0124; 1 seed).
+- **Regression (fitness 0-10, paired vs best setting):** seqchoice order2 and cycle, 8 seeds 4x + k2951 1x: bit-identical (no granule readout in that task).
+  order3 4x 9.675 -> 9.7 x3, 1x 9.675 -> 9.7; K4 4x 9.85 -> 9.875 x3, 1x 9.85 -> 9.875; text1000 4x 7.805/7.805/7.745 -> 8.13/8.07/8.09, 1x 7.67 -> 7.98;
+  fables4000 4x 4.465/4.367/4.413 -> 4.556/4.489/4.588, 1x 4.3 -> 4.519. No task worse.
+- book10k 1x k2956 smoke: .4975 -> .492 (book10k is data-limited; count4 ~ count3 there). Not run further on book10k.
+- Next lead: the 8x plateau and the book100k 5+ gap are now the slow weights on frequent 4-letter contexts (brain ~ count3 there) and lag depth 4
+  (order 5/6 counts are .01 higher on 100k).
+
+## R134 — longer context (Travis t127u/t118u: chunk nodes, higher levels earlier)
+**Headroom (sw/headroom.js; online argmax count models with backoff; held = last 2000 letters; k2951 / k2953):**
+
+| nSyms | o3 | o4 | o5 | o6 | o7 | o8 | partial word | prev word + partial word |
+|---|---|---|---|---|---|---|---|---|
+| 30k | .484/.474 | .509/.496 | .519/.491 | .525/.486 | .527/.477 | .527/.477 | .501/.500 | .528/.5115 |
+| 100k | .490/.494 | .527/.524 | .533/.520 | .540/.513 | .538/.507 | .535/.502 | .511/.5175 | .5465/.5365 |
+| 300k | .486/.508 | .525/.547 | .532/.553 | .546/.554 | .545/.548 | .534/.539 | .519/.543 | .552/.5765 |
+| 1M | .485/.509 | .532/.575 | .555/.589 | .562/.597 | .567/.593 | .559/.581 | .5245/.565 | .571/.6125 |
+
+Each letter past 4 is worth ~0..+.01 at 30k-100k (negative on k2953: too sparse to count) and +.02-.03 in total at 1M. The previous word plus the
+current partial word beats every letter order at every length: +.012..+.02 over order 4 at 30k/100k, +.04 at 1M.
+**Diagnosis:** lag depth 4 is hardcoded (regions.js granuleLayer K = min(4, granK); the claw sources are a fixed list of the plan's context-region chain:
+cortex t, cortex t-1, context t-2, context-2 t-3). (Superseded by the lag probes below: context 3 does hold t-4; the delay line ends there.)
+
+**PRE-REGISTRATION R134 P.granChunk (written before any run):** word-context chunk detectors in the granule pool (key = previous word, partial word,
+current letter; delimiter self-calibrated = most frequent letter; same recruit / readout as exact granules). Paired vs the R133 setting (best + granTrace)
+on book30k 4x, tune seeds k2951/k2953 (.4955/.493), then new seeds k2954-2957 (.4945/.4675/.516/.477):
+- net >= +.005 at 4x book30k; larger gain on book100k (k2951 trace .504); prediction: the gain grows with text length (count model: +.012..+.02 at 30k-100k).
+- 8x beating 4x would be the headline (more context -> more keys -> more use for a bigger pool); predicted only if the chunk detectors fill the pool.
+- If negative: one principled variant (e.g. lag depth that self-calibrates), then stop.
+
+**Lag probes (sw/lagprobe.js/.py; ridge one-hot probe of the letter at lag L from per-symbol hidden-cell spike counts; train first 70% of 10k symbols; k2951 1x; chance .20).**
+Read-window counts (what the claws see): cortex lags 0-4 = 1.0/.99/.91/.90/.89; context lags 1-2 .998/.991; context 2 lags 2-3 .99/.98; context 3 lags 3-4 .99/.98;
+all cells: lags 0-4 >= .98, lag 5 .36, lag 6 .26, lag 8 .15. Whole-slot counts: the same, shifted one lag later in each region (all cells lag 5 .98, lag 6 .34).
+**Corrected diagnosis:** the net is a 4-region delay line and holds exactly t..t-4; nothing beyond (structural, not decay or noise). The claws read t..t-3 only
+(hardcoded K <= 4, fixed source list); t-4 sits unused in context 3. So one letter is free; more needs more regions or a different (chunk) code.
+
+**PRE-REGISTRATION R134 P.granDeep (written after the granChunk k2951 result, before any granDeep result):** K cap = 1 + #regions and one extra claw source per
+further region (context 3 cls 2 = t-4), with P.granK=5 (granKmin 3). Prediction: small, ~+.000..+.005 at book30k (order-5 count over order-4 is +.010/-.005 on
+k2951/k2953); not a candidate for the headline. Combined with granChunk: additive or less.
+
+**R134 RESULTS** (heldAcc = held-out next-letter accuracy on 2000 held letters; baseline = R133 setting best + granTrace; task fitness 0-10):
+
+granChunk, book30k 4x (tune k2951/k2953, confirm k2954-2957):
+
+| k | trace | +granChunk | d |
+|---|---|---|---|
+| 2951 | .4955 | .5155 | +.020 |
+| 2953 | .4930 | .5065 | +.0135 |
+| 2954 | .4945 | .5040 | +.0095 |
+| 2955 | .4675 | .4815 | +.014 |
+| 2956 | .5160 | .5275 | +.0115 |
+| 2957 | .4770 | .4870 | +.010 |
+
+Mean +.0131 (6/6; new seeds only +.0113, 4/4). Pre-reg net >= +.005 at book30k: MET. Bins k2951 (trace -> chunk): seen0 .377->.373, seen1 .559->.569,
+2-4 .542->.563, 5+ .495->.522: word context resolves frequent letter contexts; the brain now beats count-5 in the 5+ bin (.514) and the order-4 count model overall (.509).
+- 1x k2951: .496 -> .5115 (+.0155). 8x: k2951 .492 -> .512, k2953 .492 -> .5025; **8x vs 4x with chunks: -.0035 / -.004. 8x still does not beat 4x** (headline not reached).
+- **book100k 4x k2951: .504 -> .496 (-.008). Pre-reg "larger gain at 100k" REFUTED.** Bins (trace -> chunk): seen0 .327->.318, seen1 .551->.458,
+  2-4 .596->.516, 5+ .500->.508. chunkRec 57353, granule turnover 70748 in a 32000 pool: single-use chunk detectors evict rare 4-letter detectors.
+- granDeep (K=5, context 3 t-4), 4x: k2951 .5055 (+.010), k2953 .4935 (+.0005); chunk+deep k2951 .511 (< chunk alone). Pre-reg +.000..+.005: roughly met, not robust; kept off.
+- Regressions granChunk vs trace (fitness): order3 4x 9.7 x3 =, 1x 9.7 =; seqchoice order2 and cycle 8 seeds each bit-identical (4x), 1x =; K4 9.875 x3 =, 1x =;
+  text1000 4x 8.13/8.07/8.09 -> 8.80/8.795/8.845 (+.717), 1x 7.98 -> 8.605; fables4000 4x 4.556/4.489/4.588 -> 4.633/4.599/4.669 (+.089), 1x 4.519 -> 4.59.
+
+**8x diagnosis (no new mechanism):** (1) the granule pool, where the chunk units live, is granN = 32000 at every size; sizeF grows the regions, not the pool. Chunk
+recruits 4x/8x 20549/20528 (k2951), 21254/21255 (k2953); the chunk code is the same symbol-level key at both sizes, so the extra 8x cells add nothing the readout uses.
+(2) Saturation: book30k has 21425 distinct chunk keys (3579 recurring), book100k 59051 (12463 recurring) > pool; nearly every surprising letter recruits one,
+turnover rises 6.7k -> 27.5k (30k) and 70.7k (100k). (3) One level only: key = previous word + partial word + letter; the previous word is a stored string,
+not a node; there are no chunk-of-chunk units and nothing feeds a slower region. Implied next step (not started): chunk recruitment gated on recurrence
+(recruit on the 2nd sighting, like granCo) and a pool that grows with size, so 8x has room for more keys.
+
+## R135 — recurrence-gated chunk recruitment + pool that scales with size
+**PRE-REGISTRATION (written before any run).** P.granChunkGate=1: a chunk detector is recruited only on the 2nd sighting of its key (1-hash bit sketch of
+2^ceil(log2(32 x pool)) bits, self-sized by the pool; no constants tied to text length). P.granScale=4: granule pool = granN x max(1, largest sizeF / 4)
+(4x and 1x unchanged; 8x = 64000). Baselines R134 (best + granTrace [+ granChunk]). Predictions:
+- book100k 4x k2951: chunk+gate no longer loses vs trace .504; ideally >= +.005 (>= .509).
+- book30k 4x: chunk+gate keeps >= +.008 over trace (tune k2951/k2953: trace .4955/.493, ungated chunk .5155/.5065), then confirm on new seeds.
+- 8x (chunk+gate+granScale 4) >= 4x (chunk+gate) + .003 on 2 seeds.
+
+**R135 tune so far (heldAcc):** gate 1, book30k 4x: k2951 .498, k2953 .499 (trace .4955/.493, ungated chunk .5155/.5065): +.0025/+.006, 30k pre-reg (>= +.008) FAILS.
+book100k 4x k2951: **.5145** (trace .504, ungated .496): +.0105, 100k pre-reg MET; bins seen1 .551 (ungated .458), 2-4 .601 (.516), 5+ .512 (.508).
+Reading: recruiting on the 2nd sighting costs the keys that occur only 2-3 times (most useful keys at 30k) but stops the eviction at 100k.
+**PRE-REGISTRATION granChunkGate = 2 (pressure gate; written after the gate-1 results above, before any gate-2 run):** a first sighting recruits only into a
+free (never-matched) granule, otherwise it waits for the 2nd sighting; self-calibrating, no constant. Prediction: book30k ~ ungated (>= +.008 over trace,
+k2951/k2953), book100k ~ gate 1 (>= +.005 over .504). Then confirm on new seeds and 8x (+ granScale 4) vs 4x.
+
+**R135 results so far (heldAcc, 2000 held letters; trace = R133 setting best + granTrace):**
+- gate 1 (2nd sighting) 4x: book30k k2951 .498, k2953 .499 (+.0025/+.006: 30k pre-reg FAILS); book100k k2951 .5145 (+.0105: MET).
+- gate 2 (pressure gate) 4x book30k: k2951 .515, k2953 .5065, k2954 .504, k2955 .4815 vs trace .4955/.493/.4945/.4675 = +.0195/+.0135/+.0095/+.014,
+  identical to ungated chunks (the pool is ~never full at 30k: refused first sightings 3/21/0/-). book100k k2951 .5105 (+.0065).
+- pool size (granScale 2 = 64000 granules at 4x), book100k k2951: trace + 64k (no chunks) **.5015** (control; 32k .504); ungated chunk + 64k **.523** (+.019 over trace,
+  +.0215 over the 64k control). The book100k loss of R134 was pool capacity for chunks; a bigger pool alone does nothing.
+  Bins (seen0/1/2-4/5+): trace .327/.551/.596/.500; trace64k .327/.551/.577/.500; chunk64k .336/.542/.592/.525.
+- 8x (gate2 + granScale 4 = 64000) book30k: k2951 .5145, k2953 .507 vs gate2 4x .515/.5065 = -.0005/+.0005 (ungated 8x+64k k2951 .5145). **8x >= 4x+.003 FAILS.**
+
+**R135 FINAL.** Candidate = granChunk 1 + granChunkGate 2 + granScale 2 (pool 64000 at 4x), vs trace (R133 setting), heldAcc:
+
+| run | k2951 | k2953 | k2954 | k2955 |
+|---|---|---|---|---|
+| book30k trace | .4955 | .493 | .4945 | .4675 |
+| book30k gate2 (pool 32k) | .515 (+.0195) | .5065 (+.0135) | .504 (+.0095) | .4815 (+.014) |
+| book30k candidate | | | .5045 (+.010) | .484 (+.0165) |
+| book100k trace | .504 | .5015 | .502 | |
+| book100k trace + 64k pool, no chunks (control) | .5015 | | | |
+| book100k ungated chunk, 32k | .496 | | | |
+| book100k gate1 / gate2 (32k) | .5145 / .5105 | | | |
+| book100k candidate (k2951: ungated + 64k) | .523 (+.019) | .519 (+.0175) | .5265 (+.0245) | |
+| 8x gate2 + granScale 4 (64k), book30k | .5145 (-.0005 vs 4x) | .507 (+.0005) | | |
+
+Pre-registration: book100k no longer loses and >= +.005: MET (+.019/+.0175/+.0245; new seeds 2/2). book30k >= +.008: MET with gate 2 (4/4 + candidate 2/2);
+gate 1 FAILED (+.0025/+.006). 8x >= 4x + .003: FAILED (-.0005/+.0005). The control shows the 100k gain is the chunks given room, not the bigger pool.
+Regressions (candidate vs trace, fitness 0-10): order3, K4, seqchoice order2 + cycle (8 seeds) identical; text1000 4x +.78 (8.13/8.07/8.09 -> 8.86/8.85/8.92), 1x +.625;
+fables4000 4x +.085 (4.556/4.489/4.588 -> 4.629/4.571/4.688), 1x +.071. Flags stay off by default (granScale 2 is a size-anchored constant; the pool should
+ideally grow with demand, i.e. when the pressure gate starts refusing: chunkFull 68 / 9881 on k2954 / k2953 at 100k).
+**8x plateau:** both codes the readout sees (exact 4-letter tuples; chunk keys previous word + partial word + letter) are fixed symbol-level functions of
+the text, independent of network size; chunk recruits 8x/4x 20604/20511; the 8x cortex reaches the granules only through letter columns that already
+decode at ~1.0 at 4x; with the 64k pool not full at 30k, readout capacity is not the limit. 8x needs features 4x cannot hold: chunks of chunks / a longer
+word history at a slower level, and text long enough for those keys to recur.
+**Minimal next step (sketch, not built):** when a chunk completes (delimiter), its detector index becomes the "letter" of a second-level stream; the same
+guChunkEvent machinery keyed on (previous chunk id, current chunk id) recruits phrase detectors in the (demand-grown) pool, fired at word completion.
+
+## R136 — second level (phrase units) + pool grown on demand
+**Headroom (sw/headroom2.js; online argmax count models; k2951 / k2953; held = last 2000):** W2 = previous word + partial word (-> partial -> char o4),
+W3 = two previous words + partial (-> W2), W3m2 = W3 only from contexts seen >= 2 times:
+
+| nSyms | o4 (no backoff) | W2 | W3 | W3m2 |
+|---|---|---|---|---|
+| 30k | .456 / .447 | .499 / .4835 | .4995 / .484 | .4995 / .484 |
+| 100k | .5095 / .5005 | .5365 / .522 | .5335 / .5205 | .5345 / .521 |
+| 300k | .515 / .5405 | .545 / .572 | .5475 / .5665 | .548 / .5725 |
+
+The word-bigram context adds ~nothing over previous word + partial at 30k-300k (-.003..+.003): too sparse to count at these lengths.
+**PRE-REGISTRATION (written before any run).** P.granPhrase=1: phrase detectors keyed (word before last, last word, partial word, letter), same recruit
+rule / pressure gate / pool / readout as chunks. P.granGrow=3: pool allocated 3 x granN, born 1 x granN; a first sighting the pressure gate would refuse
+adds a slot instead (pool grows on demand; replaces granScale). Baseline: R135 candidate (chunk + gate2 + granScale 2), book100k k2951/k2953 .523/.519.
+Travis's targets: book100k >= +.005 over R135; book30k loss <= .003; 8x >= 4x + .003 on book100k.
+**My prediction from the headroom:** phrase units +.000..+.003 at book100k (target +.005 likely missed); granGrow ~ equal to granScale 2 at 100k and to
+gate2 at 30k (pool grows only when needed); 8x vs 4x unchanged (|d| < .003), because the phrase key is still a size-independent symbol function.
+
+**R136 tune results (heldAcc):** book100k 4x, R135 candidate .523/.519 (k2951/k2953):
+- granPhrase 1 + granGrow 3: k2951 .5115 (-.0115), k2953 .512 (-.007). Pool grew 32000 -> 96000 (cap) then refused 43120/50163 first sightings;
+  phrase recruits 55461/53753 vs chunk recruits 39377/41338 (R135 candidate 54925): the phrase level crowds out the chunk level.
+- granPhrase 1 + granScale 2 (no grow): k2951 .5085 (-.0145).
+**PRE-REGISTRATION (after the results above, before running):** granPhrase = 2 (phrase detectors always on the 2nd-sighting gate) + granGrow 3, and granGrow 3
+alone (no phrases). Prediction: grow-only ~ R135 candidate (within +-.004: the pool grows to what chunks need); phrase 2 + grow ~ grow-only (+-.003; W3 ~ W2).
+- book30k granPhrase 1 + granGrow 3: k2951 .5155 (gate2 .515, +.0005), k2953 .5045 (.5065, -.002): no loss beyond .003 (pool grew to 53655/54527, phrase recruits 27160/27225).
+**Diagnosis (why exact-string phrase units fail).** The headroom table already said the word-bigram context is too sparse to count at 30k-300k
+(W3 - W2 = -.003..+.003). An exact (word before last, last word, partial, letter) key recurs far less often than the chunk key, so nearly every phrase
+recruit is single-use: 55k phrase recruits at book100k, about as many as all chunk keys, competing for the same pool and the same pressure gate. A key that
+never recurs never earns a readout weight, and its recruitment evicts or blocks chunk detectors that would (chunk recruits fell 54925 -> 39377). Exact
+strings at a second level multiply sparsity: each level divides recurrence by the vocabulary.
+**What the second level should represent instead.** The evidence points to generalised units: chunk categories that pool many exact words whose
+continuations are similar (e.g. words grouped by the letter distribution that follows them, or by their learned readout vectors), so that the second
+level's keys (category before last, last category) recur often even when the word pair never has. That is also the only route found so far to features
+4x cannot hold: a category code is learned (not a fixed symbol function of the text), its resolution can grow with the pool, and 8x could hold finer
+categories. Not built (by instruction).
+
+**R136 follow-up (tune results, book100k 4x, vs R135 candidate .523/.519):**
+- granGrow 3 alone (chunk + gate2, no phrases): k2951 .5135 (-.0095), k2953 .51 (-.009). Pool grew 32000 -> 62262/68014 and never filled. **Negative: grow-only
+  does not replace granScale 2** (prediction "within +-.004" wrong).
+- granPhrase 2 + granGrow 3: k2951 .5105 (-.0125; grow-only .5135). Phrase recruits 6024 (gate 2 works), pool grew to 62949, exact fires 1.55M: phrases add nothing on top of grow (prediction "~ grow-only +-.003" held). Negative.
+**Why a demand-grown pool that never fills loses to a fixed 64k pool (existing logs, k2951/k2953):** chunk recruits are equal (54326 vs 54925) and turnover
+is equal (65942 vs 65456), but exact-tuple fires drop 2.06M/2.04M -> 1.56M/1.55M (trace-only 32k: 1.89M/1.84M) and mean active granules 5.4 -> 3.5.
+Accuracy by context count (k2951, seen 1 / 2-4 / 5+): fixed .542/.592/.525, grow .523/.573/.517: lower in every bin, most in rare contexts.
+The fixed 64k pool is born with 64k random-claw (4-letter tuple) detectors; the grown pool is born with 32k, adds slots only for refused first chunk
+sightings, while tuple recruits and 2nd-sighting chunk recruits keep evicting tuple detectors from the 32k from the start. The cause is the starting
+size (tuple coverage), not the timing of growth. A self-calibrating version would grow on any eviction of a used detector (or claw new slots); not built.
+
+## R137 — second level of learned word categories
+**Headroom (sw/headroom3.js, out in run/r137):** words of the training part clustered offline (k-means, cosine, on the next word's first-two-letter profile; K 4/16/64).
+Hard-backoff count models with category keys are all <= previous word + partial (W2). Evidence-summing (readout-like) model, categories added to {o4, partial, W2}
+(k2951 / k2953): 30k -.0035..-.005 / +.002..+.0065; 100k -.0075..-.0015 / -.002..+.0095; 300k +.005 / +.0035..+.0105. Upper bound ~0 at 100k, ~+.005 at 300k.
+**PRE-REGISTRATION (before any run).** P.granCat = 1 (Kmax = pool/1000: 64 categories with the R135 64k pool at 4x, 128 at 8x with granScale 4). Online
+competitive prototypes of each word's continuation profile (first letter of the next word), second-level key (category before last, last category, partial,
+letter), same gate / pool / readout. Baseline R135 candidate (book100k k2951/k2953 .523/.519; book30k k2951/k2953 .515/.5065). Travis's targets: book100k
+>= +.005, book30k loss <= .003, 8x >= 4x + .003 at book100k. **My prediction from the headroom:** book100k -.004..+.003 (target likely missed); book30k within
+.003; 8x vs 4x |d| < .003.
+
+**R137 tune result (heldAcc, book100k 4x):** granCat 1 k2951 .5125 (R135 candidate .523, -.0105; pre-registered -.004..+.003 missed low). 64 categories formed;
+cat recruits 25422, chunk recruits fell 54925 -> 34680, exact-tuple fires 2.06M -> 1.82M: category keys crowd the chunk and tuple detectors out of the shared
+pool exactly as exact phrases did. Remaining runs (k2953, book30k) stopped by the requester (not Travis). **REFUTED direction (second-level keys in the shared pool).**
+Common lesson R136+R137: second-level units compete with the tuple and chunk detectors in one pool and one recruit budget -> R138 separates them.
+
+## R138 — rhyming tiers: a separate level-2 pool sized by brain size
+**Design.** P.granL2 = b: second-level units (granPhrase / granCat keys) recruit only in their own pool of granN x max(0, sizeF - b) / granScale cells (no claws,
+no RNG draws), appended after the level-1 pool; level 1 (tuples + chunks) keeps the R135 candidate size computed with sizeF capped at b and never recruits
+into L2. Both pools feed the same readout. With b = 4, granScale 2: 4x = R135 candidate exactly (no L2 pool, no second level); 8x = L1 64k + L2 64k (same
+128k cells as R135 at 8x, where all 128k are shared). P.granL2N = n overrides the L2 size (4x equal-pool test: L1 64k + L2 64k). Off = bit-identical.
+P.granEvGrow 1 (with granGrow): a recruit that would evict a used level-1 detector adds an unborn slot instead (grow on eviction); built, tested only if time.
+**PRE-REGISTRATION (before any run).** Tune book100k k2951/k2953: R135 candidate at 8x (shared 128k) baseline; 8x + granL2 4 with phrase (granPhrase 1) and with
+categories (granCat 1); 4x + granL2N 64000 (phrase, cat). R135 4x = .523/.519. Travis's targets: 8x + L2 >= max(R135 4x, R135 8x) + .003; 4x + equal L2 pool
+>= R135 4x - .003. **My prediction:** separating the pools removes the crowd-out (L1 recruits stay ~R135 4x), but the L2 content itself is worth little at
+100k (headroom: W3 ~ W2, categories ~0): 8x + L2 vs R135 4x +.000..+.004, vs R135 8x -.004..+.002 (the shared 128k gives tuples/chunks more room than L1 64k);
+target likely missed. 4x + equal L2: -.002..+.003 (no-loss target met).
+**R138 results (heldAcc, book100k; R135 candidate 4x .523/.519):**
+
+| run | k2951 | k2953 |
+|---|---|---|
+| 4x + L2 64k phrases (granPhrase 1) | .5175 (-.0055) | .517 (-.002) |
+| 4x + L2 64k phrases, recurrence gate (granPhrase 2) | .5215 (-.0015) | .5195 (+.0005) |
+| 4x + L2 64k categories (granCat 1) | .522 (-.001) | .5175 (-.0015) |
+| 8x + L2 64k categories (L1 64k) | .5155 (-.0075) | not run |
+| 8x R135 candidate (shared 128k) | **.530 (+.007)** | not run |
+| 4x granGrow 3 + granEvGrow (no granScale) | .5165 (grow-only .5135) | .5115 (grow-only .51) |
+
+The separate pool removes the crowd-out (L1 exact-tuple fires 2.02-2.05M, chunk recruits ~51.5k, both ~R135), so 4x + equal L2 meets the no-loss
+target for categories (2/2) and for gated phrases (2/2), ungated phrases miss it on k2951. But L2 adds nothing: ungated phrase units fire <1-1.2 times
+each (65k recruits); with the recurrence gate only 5-6k phrase units form (64k pool ~90% empty) and they fire ~4 times each; category units fire ~2.3 times each.
+**8x target (>= 4x + .003) FAILS:** 8x + L2 categories .5155 is below 4x with the same two pools (.522). Diagnosis (sw/diag8x.js, k2951): the granule side
+is identical at 8x and 4x (exact fires, active granules, chunk / category recruits, lag-column cross-talk to 3 decimals, granule share of output drive
+.423/.422); only 47 of 2000 held predictions differ (8x loses 30, gains 17), spread over context-count bins and inside-word letters. The difference
+comes from the larger non-granule cortex path, not from L2, and is ~2 sigma of the flip count on one seed.
+granEvGrow: growth on eviction recovers +.003/+.0015 over grow-only but stays -.0065/-.0075 below the fixed 64k pool: grown slots get no random claws,
+so exact-tuple fires stay 1.56M (fixed 64k: 2.06M). Born random-claw tuple coverage is what the fixed pool buys.
+**R138 summary (plain language).** Separate level-2 pools fix the crowd-out (level 1 back to R135) and cost nothing at 4x for categories and for
+recurrence-gated phrases, but the level-2 units themselves add no accuracy at book100k: they recur too rarely (ungated phrases ~1 fire each; gated
+phrases leave the L2 pool ~90% empty; categories ~2 fires each). The 8x gap (8x + L2 .5155 vs 4x same pools .522, k2951) is only 47 differing predictions
+(~1.9 sigma) with an identical granule side: noise from the larger non-granule cortex path, not a scaling collapse. All R138 flags stay off.
+**R138 cand_8x result (k2951, added last).** R135 candidate at 8x (one shared 128k pool, all born with random claws) **.530**: +.007 over R135 4x .523
+and +.0145 over 8x + L2 categories .5155. Exact-tuple fires 3.96M vs 2.06M at 4x, active granules 11.4 vs 5.4, granule share of output drive .458 vs .42,
+chunk recruits equal (54952). vs 4x: 78 of 2000 predictions differ (8x gains 46, loses 32: net +14, ~1.6 sigma), gains in rarely seen contexts
+(seen 1: +.028, seen 2-4: +.028; seen 5+: +.003; word end +.020). One seed only; k2953 not run.
+**Correction to the summary above:** the 8x network is not worse than 4x; the R138 L2 split is. Splitting the 8x pool into L1 64k + L2 64k (no claws)
+throws away the 64k extra random-claw tuple detectors that make 8x better. The "8x gap is noise" statement holds only for 8x vs 4x with identical pools.
+Read with the granEvGrow result: born random-claw tuple coverage is the thing that scales with size at book100k; level-2 keys are not.
+
+## R139 — does 8x beat 4x on book100k, and is it the pool?
+**PRE-REGISTRATION (before any run).** (1) R135 candidate at 8x (shared 128k pool) book100k k2953, k2954 vs 4x .519/.5265 (k2951 already .530 vs .523).
+(2) R135 candidate at 4x with granScale 1 (pool 128k at 4x, same size as 8x) k2951/k2953/k2954. Questions: does 8x beat 4x by >= .003 on every seed;
+does 4x + 128k match 8x (within .003)? If yes, size helps only through the pool, and the self-calibrating rule should scale the pool with the amount of
+text, not with brain size. **My prediction:** 8x - 4x +.003..+.008 on k2953/k2954 (2/2 positive, 1-2 of 2 >= .003); 4x + 128k recovers most of it:
+within .003 of 8x on >= 2 of 3 seeds (the gain sits in rare contexts and in exact-tuple fires, both pool effects; the k2951 8x-vs-4x identical-pool
+comparison showed the bigger cortex alone adds nothing).
+
+## R139 (Nov 19): 8x vs 4x+128k pool, book100k k2951/2953/2954
+| run | k2951 | k2953 | k2954 | mean vs 4x 64k |
+|---|---|---|---|---|
+| 4x 64k (R135) | .523 | .519 | .5265 | - |
+| 4x 128k pool | .5295 | .5215 | .5255 | +.0027 |
+| 8x (64k x2 = 128k) | .530 | .5215 | .5255 | +.0028 |
+8x == 4x + 128k pool on every seed. Brain size beyond 4x contributes nothing; pool doubling gives a small, inconsistent gain. Not promoted.
+
+## R140 — longer look-back (Travis t131u: extremes first, halve toward the hot spot)
+**Built (off by default, bit-identical, no RNG when off):** P.lagDepth = D > 4 extends the delay line past t-4 as a symbol-level register of the
+current-letter winner (like the granChunk state) and adds far claw sources at lags 4..D-1, used by recruited COPY detectors keyed (current letter c,
+far lag l, letter x): fires when the current letter is c and x sits l back. Recruited by the usual surprise rule into the same pool (same gate 2,
+one-shot / Kalman / trace readout) for the most recent far lag at which the arriving letter occurred. The R135 birth claws and their RNG draws are
+unchanged. P.lagBlur = 1: the far lag is blurred to its octave (4-7, 8-15, 16-31): key (c, octave, x) fires when the most recent far occurrence of x
+lies in that octave (fewer, denser keys; one detector spans a range of delays). Probe: seq source 'delaycopy' (sw/lagprobe140.js): 12 symbols,
+segments X, d fillers (d uniform 4..30), cue, X, 30 fillers; probe accuracy = the letter after the cue in the 2nd half of life (payload 5..31 back).
+**Probe headroom (run/r140/headroom.js, 30k letters, k2951/2953/2954/2955):** order 1-8 count models (backoff) .25-.29 (chance .25); a perfect copy
+memory to depth 8 / 16 / 32: .33 / .53-.59 / 1.0. Book: R134 headroom, each letter past 4 is worth ~0..+.01 at 30k-100k.
+**PRE-REGISTRATION (written before any 4x run; 1x 6k smoke only: probe off .25, D32 .49, D32 blur .51).** Baseline = R135 candidate 4x (granScale 2),
+book30k tune seeds k2954/k2955 (.5045/.484, already run), probe k2954/k2955 at 30k letters. Extremes first: D=32 with and without blur.
+- Probe: D32 (either) >= .60 on both seeds (vs ~.25 off); blur >= exact at lags 17-31. This would show real longer context in the network.
+- book30k: small, -.003..+.004 (copy keys of real text are mostly common letters; risk: pool crowd-out by many weak copy detectors). Hot spot rule:
+  if the book number at D32 is < -.003, halve to D16 (then 8); if within +-.003 halve once to check for a hump; refine in small steps only around a
+  gain >= +.003. Winner confirmation: new seeds + order3/seqchoice/text/fables (no task worse), then book100k.
+
+**R140 tune summary (written before the confirm runs).** 4x, book30k k2954/k2955 (candidate .5045/.484), probe off .225/.208:
+D32 exact book -.0445/-.0385, probe .607/.571; D8 blur book +.004/-.0005, probe .272/.221 (lags 5-8 only); D6 blur +.0015/+.0045; D12 blur -.005/-.003;
+D32 blur + lagGate 1 -.008/.000, probe .604/.574; + lagGate 2 -.009/-.002; + lagPrune -.0075/-.0045; + lagSurp 1 .000/-.0025, probe .497/.485;
++ lagSurp 0.5 -.003/-.0045, probe .587/-; **+ lagSurp 2 +.0005/-.001, probe .530/.508**. Winner = P.lagDepth 32, lagBlur 1, lagGate 1, lagSurp 2.
+**PRE-REGISTRATION (confirm):** new seeds k2956/k2957: book30k winner - candidate >= -.003 on both; probe >= .45 on both (off ~.21-.25).
+Cross-task (order3, K4, seqchoice order2/cycle 8 seeds, text1000, fables4000; 4x): no task mean worse by more than .05 fitness. Then book100k k2951/2953/2954
+vs .523/.519/.5265: >= -.003 each (prediction: ~.000; the copy detectors stay quiet where the short context is confident).
+**R140 confirm results.** New seeds, book30k 4x, winner vs candidate: k2956 .5405 vs .5345 (+.006), k2957 .4955 vs .488 (+.0075): passes (>= -.003).
+Probe winner k2956 .569 (lags 5-8 .50 / 9-16 .567 / 17-31 .586), k2957 .515 (.537/.518/.509): passes (>= .45); 4-seed probe .530/.508/.569/.515 vs ~.21-.25 off.
+Cross-task (4x, fitness mean S2 vs cand / accuracy): seqchoice order2 (8 seeds) +.000 / +.000, cycle (8) +.000 / +.000, order3 (3) +.000 / +.000 (.940),
+K4 (3) +.000 / +.000, text1000 (3) +.000 / -.0013 (.840/.840, .838/.835, .848/.847), fables4000 (3) -.043 / -.0033 (.438/.437, .440/.432, .441/.440).
+Passes the pre-registered bound (no task worse than -.05 fitness), but fables is close to it (-.043) and slightly worse on all 3 seeds. Seqchoice never engages
+the granule pool (identical by construction); on order3 the copy detectors recruit and fire (S2 3 rec / 77 fires; ungated D32 10 / 1497) without changing accuracy.
+
+## R141 — why the R140 winner loses on fables (and book100k confirm)
+**PRE-REGISTRATION (Nov 23, before any run).** fables4000 4x k2951/2952/2953; R140 S2 vs candidate -.043 fitness / -.0033 acc, worse on 3/3 seeds.
+Hypothesis: in a 4000-letter text most 3-letter contexts are rare, so the add-one smoothed confidence of lagSurp 2 stays low and far-back copy detectors
+pass the gate on many letters. Arms (extremes first): G = D32 blur + lagGate 1 (no surprise gate), S1 = + lagSurp 1 (unsmoothed), D8S2 = lagDepth 8 + lagSurp 2.
+Prediction: G <= S2 (-.043 or worse); S1 >= -.015; D8S2 between. A fix passes with fables mean fitness d >= -.010 vs candidate and no seed worse by > .03,
+plus probe >= .45 and book30k >= -.003 on the tune seeds; it is then confirmed on fresh seeds and cross-task. If G is not worse than S2 the hypothesis is refuted.
+book100k S2 (k2951/2953/2954) keeps the R140 pre-registration: >= -.003 each vs .523/.519/.5265.
+**R141 results.** book100k S2 vs R135 candidate: k2951 .5305 (+.0075), k2953 .529 (+.010) (pre-reg >= -.003 met; k2954 pending).
+fables4000 4x, fitness d vs candidate (k2951/2952/2953): S2 -.043, G (no surprise gate) -.088, S1 -.034, D8S2 -.018. Loss grows with copy firing (G worst);
+unsmoothed confidence (S1) does not fix it (prediction failed); no arm reaches >= -.010. Fresh seeds k2954-2956 S2: fitness -.008 (+.051/+.001/-.076),
+acc -.0030, bits -.020. Over 6 seeds: fitness -.0255 (2+/4-, within noise), accuracy -.0032 on 6/6 seeds, log-loss better on 5/6. The R140 look-back
+adds correct probability mass but flips a few argmax choices on short text. Candidate fix: evidence-scaled readout vote for copy detectors.
+**R140 book100k confirm (complete).** S2 vs R135 candidate: k2951 .5305 (+.0075), k2953 .529 (+.010), k2954 .524 (-.0025): 3/3 within >= -.003, mean +.005.
+## R142 — fixing the fables cost of the R140 copy votes (P.lagEvid, P.lagMarg; off by default, bit-identical)
+fables4000 4x vs R135 candidate (k2951/2952/2953, fitness / accuracy mean d; S2 = R140 winner -.043 / -.0033):
+lagEvid 1 (silence copy detectors whose 1-sigma lower bound does not beat the short-context confidence) -.036 / -.0017; lagEvid 2 (graded, rate-coded) -.041 / -.0030;
+lagEvid 3 (diagnostic: all copy votes silent, recruitment unchanged) .000 / -.0003; lagMarg 1 (no vote against a leading 3-letter first choice) -.016 / -.0023;
+lagMarg 2 (lead > 1 sigma) -.040 / -.0033; lagMarg 3 (copy silent when the word chunk fired) -.045 / -.0047. All fail the pre-registered gate (>= -.010 / >= -.001).
+lagEvid 1: probe k2954 .5302 (= S2, half the fires), book30k k2954 .502 (-.0025). Reading: the cost is the copy votes (lagEvid 3), not their evidence;
+a third of it is votes against a clear 3-letter first choice; the rest is in windows without a word chunk (word starts, rare words), where copy votes in
+chunk windows actually help (lagMarg 3 is worse). Next extreme: copy votes only in chunk windows (lagMarg 4).
+lagMarg 4 (copy votes only in word-chunk windows): fables tune k2951-2953 +.0007 / -.0010 (passes), but probe k2954/k2955 .242/.224 (memory gone) and fresh
+fables k2954-2956 -.018 / -.0017: FAILS. **R142 conclusion:** the fables accuracy cost (-.003, ~13/4000 letters; fitness within noise; log-loss better) is carried by the
+same copy votes that hold the long-delay memory; every rule that removes it also removes the memory. Recommendation: promote-track the R140 look-back with the
+cost documented (16 fresh growths, book100k + probe, fables tracked), not block it; check fables at longer length first.
+## R143 — fables at 16k and prose name recall
+**R143a fables16000** (S2 vs cand, k2951-2953): fitness -.010, accuracy -.0017 (last quarter -.0007) vs -.0033 at fables4000: the cost halves with more text
+(mostly startup; corpus 4270 letters, so 16k is repeated text).
+**R143b prose name recall** (sw/nameprobe.js; invented one-time names mentioned twice, gaps 5-127 letters; 4x, book30k, k2951/2953):
+with learning on, letters 2..end rise from ~.12 at the 1st mention to ~.67 at the 2nd at every gap, for BOTH arms (recall S2 .550, cand .563; whole-name
+exact 0; first letter ~0). Frozen: no recall in either arm. The memory is one-shot exact-tuple granule learning (R135 candidate), not the R140 copy register.
+## R144 — promotion gate for the R140 look-back (S2 vs R135 candidate, 4x, 16 fresh seeds k2960-2971/2973-2976)
+**Phase A (tasks).** fables4000 acc -.0028 (6+/10-), fit -.024, log-loss better (-.019 bits): inside the stop rule (acc >= -.005, fit >= -.05).
+text1000 acc -.0021 (t -3.5, 1+/12-), fit -.009, all in the first quarter (q1 -.0043, last quarter +.0003), log-loss unchanged: a small but real early-text
+cost, same mechanism as fables: with copy votes silenced (lagEvid 3, recruitment unchanged) text1000 equals the candidate exactly on 5/5 seeds.
+order3, K4, seqchoice order2 / cycle (4 seeds): identical.
+**Phase B (delay-copy probe, S2, 16 seeds).** mean .517 (median .522, range .448-.574; candidate/off ~.21-.25); 15/16 >= .45, k2967 .448 (133/297, one item
+short): the pre-registered "every seed >= .45" is not met; the memory is present on every seed (~2x off).
+**Phase C (book100k, 16 seeds).** S2 - candidate heldAcc mean +.0041 (se .0012, t 3.4; .5408 -> .5449), 13+/3-, worst k2961 -.0035 (k2962 -.0030).
+Mean >= 0 met; every seed >= -.003 missed by one seed (-.0035). **R144 summary:** clear mean gain on long text and on the delay-copy memory (probe .517 vs ~.22
+off), early-text accuracy cost capped (fables -.0028, text1000 -.0021), other tasks identical; the strict per-seed bars each fail on one marginal seed
+(probe k2967 .448 < .45; book k2961 -.0035 < -.003). Promotion decision left to Travis.
+**Decision (Travis, Nov 24 05:40 CT): R144 PROMOTED.** The strict pre-registered rule failed on two per-seed bars (probe k2967 .448 < .45; book100k
+k2961 -.0035 < -.003); Travis promoted it because the misses are small and the means are clearly positive. R144 (R140 S2 look-back on the R135
+candidate, 4x) is the standing champion setting: `run/champion.txt` (see `run/CHAMPION.md`). Engine defaults unchanged; every part remains an
+opt-in flag.
