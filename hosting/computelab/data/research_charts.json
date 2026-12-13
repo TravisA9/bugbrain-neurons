@@ -1,0 +1,2572 @@
+{
+  "charts": [
+    {
+      "id": "r53-scores",
+      "tab": "latest",
+      "track": "bug",
+      "title": "Run 53 — head-direction ring and place map (16-seed Gate-3)",
+      "meaning": "Uses designed parts — shown for the record, not growth progress, and never a confirmed growth win. Score on each world for the path-integrated place map versus its base, a shuffled place map, and an attract-to-visited variant. This 16-seed run was a breakthrough under Antigravity’s written comparison, but it is plotted as local-bar-only: several pairings are short of 12/16 versus both the champion and the shuffled control, so it does not meet the official confirm bar. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "Flash garden",
+          "bars": [
+            {
+              "name": "Base + ACh",
+              "value": 46.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Base_4S_ACh on flash_garden: 46.9"
+            },
+            {
+              "name": "HD place map",
+              "value": 48.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "HD_Place_Map on flash_garden: 48.8\nCONFIRMED: HD_Place_Map won garden (+48.8 vs +46.9, 9/16) with LOWEST stuck (13.4% / R9–12 15.0%) & hdCos=0.88!"
+            },
+            {
+              "name": "Shuffled place",
+              "value": 47.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Place_Shuf_Ctrl on flash_garden: 47.9"
+            },
+            {
+              "name": "Attract inverse",
+              "value": 47.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Place_Attract_Inv on flash_garden: 47.6"
+            }
+          ]
+        },
+        {
+          "label": "Hard predator world",
+          "bars": [
+            {
+              "name": "Base + ACh",
+              "value": 5.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Base_4S_ACh on hard_predator: 5.3"
+            },
+            {
+              "name": "HD place map",
+              "value": 7.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "HD_Place_Map on hard_predator: 7.6\nHD_Place_Map beat Base (+2.3) & Shuf (+5.0!), cut R9–12 stk 24.4→20.8%; Attract_Inv hit +9.2 (stk 15.1%/17.1%!) by steering away from unvisited walls!"
+            },
+            {
+              "name": "Shuffled place",
+              "value": 2.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Place_Shuf_Ctrl on hard_predator: 2.6"
+            },
+            {
+              "name": "Attract inverse",
+              "value": 9.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Place_Attract_Inv on hard_predator: 9.2"
+            }
+          ]
+        },
+        {
+          "label": "Shoot + hunter + flash",
+          "bars": [
+            {
+              "name": "Base + ACh",
+              "value": 32.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Base_4S_ACh on shoot_predator_flash: 32.1"
+            },
+            {
+              "name": "HD place map",
+              "value": 41.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "HD_Place_Map on shoot_predator_flash: 41.6\nHD_Place_Map +41.6 (+9.5 / +30% vs Base 11/16!, +4.3 vs Shuf 10/16!); Attract_Inv hit +46.2 (+14.1!) -> Run 54 Wall-Aware Map!"
+            },
+            {
+              "name": "Shuffled place",
+              "value": 37.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Place_Shuf_Ctrl on shoot_predator_flash: 37.3"
+            },
+            {
+              "name": "Attract inverse",
+              "value": 46.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Place_Attract_Inv on shoot_predator_flash: 46.2"
+            }
+          ]
+        }
+      ],
+      "designed_modules": true,
+      "growth_progress": false,
+      "span": "full"
+    },
+    {
+      "id": "r53-late-stuck",
+      "tab": "latest",
+      "track": "bug",
+      "title": "Run 53 — late-life score and wall-stuck",
+      "meaning": "Uses designed parts — shown for the record, not growth progress, and never a confirmed growth win. Rounds 9–12 score (higher is better) and wall-stuck percent (lower is better) on the same 16 seeds. Use this to see whether the map still helps late in life and whether the bug gets stuck on walls.",
+      "type": "grouped-bar",
+      "views": {
+        "late_score": {
+          "label": "Rounds 9–12 score",
+          "yLabel": "Score in rounds 9–12 (higher is better)",
+          "meaning": "Points earned in the last four rounds of a 12-round life. Higher is better.",
+          "groups": [
+            {
+              "label": "Flash garden",
+              "bars": [
+                {
+                  "name": "Base",
+                  "value": 16,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Base R9–12: 16"
+                },
+                {
+                  "name": "HD place map",
+                  "value": 18,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "HD map R9–12: 18"
+                },
+                {
+                  "name": "Shuffle",
+                  "value": 19.3,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Shuffle R9–12: 19.3"
+                },
+                {
+                  "name": "Attract",
+                  "value": 16.7,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Attract R9–12: 16.7"
+                }
+              ]
+            },
+            {
+              "label": "Hard predator world",
+              "bars": [
+                {
+                  "name": "Base",
+                  "value": 4.1,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Base R9–12: 4.1"
+                },
+                {
+                  "name": "HD place map",
+                  "value": 6.8,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "HD map R9–12: 6.8"
+                },
+                {
+                  "name": "Shuffle",
+                  "value": 6.2,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Shuffle R9–12: 6.2"
+                },
+                {
+                  "name": "Attract",
+                  "value": 7.5,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Attract R9–12: 7.5"
+                }
+              ]
+            },
+            {
+              "label": "Shoot + hunter + flash",
+              "bars": [
+                {
+                  "name": "Base",
+                  "value": 11.9,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Base R9–12: 11.9"
+                },
+                {
+                  "name": "HD place map",
+                  "value": 13.1,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "HD map R9–12: 13.1"
+                },
+                {
+                  "name": "Shuffle",
+                  "value": 5.6,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Shuffle R9–12: 5.6"
+                },
+                {
+                  "name": "Attract",
+                  "value": 16,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Attract R9–12: 16"
+                }
+              ]
+            }
+          ]
+        },
+        "stuck": {
+          "label": "Wall-stuck %",
+          "yLabel": "Wall-stuck percent (lower is better)",
+          "meaning": "Fraction of time spent stuck on a wall. Lower is better.",
+          "groups": [
+            {
+              "label": "Flash garden",
+              "bars": [
+                {
+                  "name": "Base",
+                  "value": 16.8,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Base stuck: 16.8%"
+                },
+                {
+                  "name": "HD place map",
+                  "value": 15,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "HD map stuck: 15%"
+                },
+                {
+                  "name": "Shuffle",
+                  "value": 17.8,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Shuffle stuck: 17.8%"
+                },
+                {
+                  "name": "Attract",
+                  "value": 17.6,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Attract stuck: 17.6%"
+                }
+              ]
+            },
+            {
+              "label": "Hard predator world",
+              "bars": [
+                {
+                  "name": "Base",
+                  "value": 24.4,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Base stuck: 24.4%"
+                },
+                {
+                  "name": "HD place map",
+                  "value": 20.8,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "HD map stuck: 20.8%"
+                },
+                {
+                  "name": "Shuffle",
+                  "value": 24.7,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Shuffle stuck: 24.7%"
+                },
+                {
+                  "name": "Attract",
+                  "value": 17.1,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Attract stuck: 17.1%"
+                }
+              ]
+            },
+            {
+              "label": "Shoot + hunter + flash",
+              "bars": [
+                {
+                  "name": "Base",
+                  "value": 23.4,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Base stuck: 23.4%"
+                },
+                {
+                  "name": "HD place map",
+                  "value": 26.2,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "HD map stuck: 26.2%"
+                },
+                {
+                  "name": "Shuffle",
+                  "value": 30,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Shuffle stuck: 30%"
+                },
+                {
+                  "name": "Attract",
+                  "value": 24.9,
+                  "status": "local-bar-only",
+                  "confirmed": false,
+                  "tooltip": "Attract stuck: 24.9%"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "defaultView": "late_score",
+      "designed_modules": true,
+      "growth_progress": false,
+      "span": "full"
+    },
+    {
+      "id": "r52-scores",
+      "tab": "latest",
+      "track": "bug",
+      "title": "Run 52 — phasic acetylcholine switch (16-seed Gate-3)",
+      "meaning": "Uses designed parts — shown for the record, not growth progress, and never a confirmed growth win. Score of the acetylcholine attention switch versus the base brain, an inverted control, and a plasticity-only (iSTDP) arm. ACh helped on garden and shoot under Antigravity’s written comparison (garden 12/16). Plotted as local-bar-only: not every world met 12/16 versus both base and the inverted control. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "Flash garden",
+          "bars": [
+            {
+              "name": "Base",
+              "value": 44.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Base: 44.3\nACh_Switch CONFIRMED: +48.8 vs Base +44.3 (+4.5, 12/16 = 75% wins!), 9/16 vs Inv; iSTDP hit lowest R9–12 stuck (13.2%)"
+            },
+            {
+              "name": "ACh switch",
+              "value": 48.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "ACh: 48.8"
+            },
+            {
+              "name": "iSTDP",
+              "value": 46.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "iSTDP: 46.9"
+            },
+            {
+              "name": "Inverted ACh",
+              "value": 48.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "ACh inverted control: 48.7"
+            }
+          ]
+        },
+        {
+          "label": "Hard predator world",
+          "bars": [
+            {
+              "name": "Base",
+              "value": 9.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Base: 9.4\nACh_Switch won 9/16 vs Base, 10/16 vs Inv (+2.9), & surged to R9–12 +9.4 vs +7.3 (+29%!), fewest catches (10.3); iSTDP hurt poison (p=30.6)"
+            },
+            {
+              "name": "ACh switch",
+              "value": 9.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "ACh: 9.1"
+            },
+            {
+              "name": "iSTDP",
+              "value": 0.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "iSTDP: 0.1"
+            },
+            {
+              "name": "Inverted ACh",
+              "value": 6.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "ACh inverted control: 6.2"
+            }
+          ]
+        },
+        {
+          "label": "Shoot + hunter + flash",
+          "bars": [
+            {
+              "name": "Base",
+              "value": 37.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Base: 37.8\nACh_Switch +42.3 (+4.5 vs Base, +5.5 vs Inv 9/16), nearly DOUBLING R9–12 (+11.7 vs +6.5!) & cutting stuck 21.6%→19.9%!"
+            },
+            {
+              "name": "ACh switch",
+              "value": 42.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "ACh: 42.3"
+            },
+            {
+              "name": "iSTDP",
+              "value": 36.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "iSTDP: 36.6"
+            },
+            {
+              "name": "Inverted ACh",
+              "value": 36.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "ACh inverted control: 36.8"
+            }
+          ]
+        }
+      ],
+      "designed_modules": true,
+      "growth_progress": false,
+      "span": "full"
+    },
+    {
+      "id": "r51-scores",
+      "tab": "latest",
+      "track": "bug",
+      "title": "Run 51 — sleep replay versus wake and a shuffled replay (16 seeds)",
+      "meaning": "Uses designed parts — shown for the record, not growth progress, and never a confirmed growth win. Total score for wake-only, sharp-wave-ripple replay, and shuffled replay. Solid would mean an official confirm; these bars use a lighter hatched fill because several blocks (including T-6 hard at 11/16) missed the 12/16 official bar. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "T6 Hard",
+          "bars": [
+            {
+              "name": "Wake only",
+              "value": 7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Hard wake: 7\nCONFIRMED WIN! Slashed R1–4 losses (-7.4→-2.4) & poison (39.9→33.9)"
+            },
+            {
+              "name": "SWR replay",
+              "value": 10.5,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Hard SWR: 10.5 · wins 11/16 vs Wake · 10/16 vs Shuf"
+            },
+            {
+              "name": "Shuffled SWR",
+              "value": 4.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Hard shuffled: 4.4"
+            }
+          ]
+        },
+        {
+          "label": "T6 Garden",
+          "bars": [
+            {
+              "name": "Wake only",
+              "value": 49.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Garden wake: 49.3\nCONFIRMED WIN! R9–12 surged to +22.1; cut stuck 12.1%→10.6% & p 22.7→20.1"
+            },
+            {
+              "name": "SWR replay",
+              "value": 53.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Garden SWR: 53.2 · wins 11/16 vs Wake · 15/16 vs Shuf!"
+            },
+            {
+              "name": "Shuffled SWR",
+              "value": 39,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Garden shuffled: 39"
+            }
+          ]
+        },
+        {
+          "label": "T6 Shoot",
+          "bars": [
+            {
+              "name": "Wake only",
+              "value": 78.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Shoot wake: 78.9\nShootWorld has zero poison penalty -> negative caught replay made T6 cautious"
+            },
+            {
+              "name": "SWR replay",
+              "value": 69.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Shoot SWR: 69.9 · wins 5/16 vs Wake · 8/16 vs Shuf"
+            },
+            {
+              "name": "Shuffled SWR",
+              "value": 61.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Shoot shuffled: 61.9"
+            }
+          ]
+        },
+        {
+          "label": "4S Hard",
+          "bars": [
+            {
+              "name": "Wake only",
+              "value": 10.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Hard wake: 10.9\nWake hit ALL-TIME 16-seed 12-rd peak (+10.9)! SWR helped R1–4 (-3.4) & cgt (8.9) but accelerated L3 stuck (21.7%→30.5%)"
+            },
+            {
+              "name": "SWR replay",
+              "value": 6.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Hard SWR: 6.7 · wins 6/16 vs Wake · 10/16 vs Shuf"
+            },
+            {
+              "name": "Shuffled SWR",
+              "value": 0.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Hard shuffled: 0.4"
+            }
+          ]
+        },
+        {
+          "label": "4S Garden",
+          "bars": [
+            {
+              "name": "Wake only",
+              "value": 50.5,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Garden wake: 50.5\nSWR lifted R1–4 (+14.6 vs +13.2), cut poison (14.1 vs 16.9) & late stuck (14.3% vs 16.9%)"
+            },
+            {
+              "name": "SWR replay",
+              "value": 49.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Garden SWR: 49.9 · wins 6/16 vs Wake · 10/16 vs Shuf"
+            },
+            {
+              "name": "Shuffled SWR",
+              "value": 41.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Garden shuffled: 41.4"
+            }
+          ]
+        },
+        {
+          "label": "4S Shoot",
+          "bars": [
+            {
+              "name": "Wake only",
+              "value": 43.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Shoot wake: 43.1\nLate L3 stuck 24.8%→26.8% motivates Run 52 homeostatic iSTDP!"
+            },
+            {
+              "name": "SWR replay",
+              "value": 36.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Shoot SWR: 36.1 · wins 6/16 vs Wake · 7/16 vs Shuf"
+            },
+            {
+              "name": "Shuffled SWR",
+              "value": 46.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S Shoot shuffled: 46.6"
+            }
+          ]
+        }
+      ],
+      "designed_modules": true,
+      "growth_progress": false,
+      "span": "half"
+    },
+    {
+      "id": "r50-curves",
+      "tab": "latest",
+      "track": "bug",
+      "title": "Run 50 — 20-round (30k-tick) learning curves",
+      "meaning": "Uses designed parts — shown for the record, not growth progress, and never a confirmed growth win. A 4-seed, 20-round probe of how scores and wall-stuck change late in life. Pick a world. Because this used only four seeds, it is a screen, shown with a lighter hatched fill. Higher score is better; for the stuck view, lower is better.",
+      "type": "line",
+      "defaultView": "hard_predator",
+      "views": {
+        "hard_predator": {
+          "label": "Hard predator world",
+          "title": "Run 50 — 20-round learning curves",
+          "meaning": "Points earned in each 4-round block on the hard predator world, over a 20-round life. Higher is better. This was a 4-seed probe, so it is a screen, not an official confirm.",
+          "type": "line",
+          "yMin": -16,
+          "yMax": 14,
+          "yLabel": "Points in each 4-round block (higher is better)",
+          "xLabels": [
+            "R1–4",
+            "R5–8",
+            "R9–12",
+            "R13–16",
+            "R17–20"
+          ],
+          "series": [
+            {
+              "name": "Cortex_4S_Attn (pl.devStretch+attnWta)",
+              "color": "#34d399",
+              "values": [
+                -7.3,
+                5,
+                10.8,
+                9.8,
+                6.5
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Attn (pl.devStretch+attnWta) total +24.8 · stuck 16%→24%→26%"
+            },
+            {
+              "name": "T6_MultiBite (1-Hop + LC-NE)",
+              "color": "#38bdf8",
+              "values": [
+                -13,
+                -1.3,
+                3.3,
+                6,
+                10.8
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "T6_MultiBite (1-Hop + LC-NE) total +5.8 · stuck 9%→10%→10%"
+            },
+            {
+              "name": "Cortex_4S_Base (pl.devStretch only)",
+              "color": "#c084fc",
+              "values": [
+                -1.8,
+                -4.3,
+                5.3,
+                2.5,
+                2.8
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Base (pl.devStretch only) total +4.5 · stuck 8%→18%→22%"
+            },
+            {
+              "name": "GenomeGrown_4S (100% growCell DNA)",
+              "color": "#f59e0b",
+              "values": [
+                -7.8,
+                -4,
+                -0.3,
+                -3.8,
+                -1
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "GenomeGrown_4S (100% growCell DNA) total -16.8 · stuck 7%→16%→19%"
+            }
+          ]
+        },
+        "double_flip": {
+          "label": "Double color flip",
+          "title": "Run 50 — 20-round learning curves",
+          "meaning": "Same 4-round blocks on a life that flips food and poison colors twice. Higher is better.",
+          "type": "line",
+          "yMin": -30,
+          "yMax": 38,
+          "yLabel": "Points in each 4-round block (higher is better)",
+          "xLabels": [
+            "R1–4",
+            "R5–8",
+            "R9–12",
+            "R13–16",
+            "R17–20"
+          ],
+          "series": [
+            {
+              "name": "T6_MultiBite (Gate=0.85, op=2.5)",
+              "color": "#34d399",
+              "values": [
+                25.8,
+                21,
+                32.5,
+                20,
+                26.3
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "T6_MultiBite (Gate=0.85, op=2.5) total +125.5 · stuck 8%→12%→16%"
+            },
+            {
+              "name": "Cortex_4S_MultiBite (Gate=0.45, op=2.8)",
+              "color": "#38bdf8",
+              "values": [
+                32.5,
+                -19,
+                -5,
+                23.8,
+                32.3
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_MultiBite (Gate=0.45, op=2.8) total +64.5 · stuck 10%→30%→13%"
+            },
+            {
+              "name": "Cortex_4S_Base (Locked, op=0.0)",
+              "color": "#f87171",
+              "values": [
+                32.5,
+                -26,
+                -16,
+                17.8,
+                19.3
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Base (Locked, op=0.0) total +27.5 · stuck 10%→40%→30%"
+            }
+          ],
+          "flipAt": [
+            1,
+            3
+          ]
+        },
+        "normal_c0": {
+          "label": "Stable garden (color 0)",
+          "title": "Run 50 — 20-round learning curves",
+          "meaning": "Same 4-round blocks on a stable-color garden. Higher is better.",
+          "type": "line",
+          "yMin": 0,
+          "yMax": 46,
+          "yLabel": "Points in each 4-round block (higher is better)",
+          "xLabels": [
+            "R1–4",
+            "R5–8",
+            "R9–12",
+            "R13–16",
+            "R17–20"
+          ],
+          "series": [
+            {
+              "name": "T6_MultiBite",
+              "color": "#34d399",
+              "values": [
+                25.8,
+                41,
+                38.3,
+                40.5,
+                36.5
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "T6_MultiBite total +182.0 · stuck 8%→12%→11%"
+            },
+            {
+              "name": "Cortex_4S_Base",
+              "color": "#38bdf8",
+              "values": [
+                32.5,
+                39.3,
+                32.5,
+                36.5,
+                34
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Base total +174.8 · stuck 10%→17%→16%"
+            },
+            {
+              "name": "Cortex_4S_Attn",
+              "color": "#c084fc",
+              "values": [
+                25.8,
+                32,
+                32.3,
+                35,
+                28.3
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Attn total +153.3 · stuck 14%→31%→23%"
+            },
+            {
+              "name": "GenomeGrown_4S",
+              "color": "#f59e0b",
+              "values": [
+                11.3,
+                4,
+                5,
+                4.3,
+                3
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "GenomeGrown_4S total +27.5 · stuck 15%→22%→20%"
+            }
+          ]
+        },
+        "flash_garden": {
+          "label": "Flash garden",
+          "title": "Run 50 — 20-round learning curves",
+          "meaning": "Same 4-round blocks when food appears and then hides. Higher is better.",
+          "type": "line",
+          "yMin": 0,
+          "yMax": 30,
+          "yLabel": "Points in each 4-round block (higher is better)",
+          "xLabels": [
+            "R1–4",
+            "R5–8",
+            "R9–12",
+            "R13–16",
+            "R17–20"
+          ],
+          "series": [
+            {
+              "name": "T6_MultiBite",
+              "color": "#34d399",
+              "values": [
+                14.3,
+                23.3,
+                15.8,
+                26,
+                22.8
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "T6_MultiBite total +102.0 · stuck 5%→11%→9%"
+            },
+            {
+              "name": "Cortex_4S_Attn",
+              "color": "#38bdf8",
+              "values": [
+                17.3,
+                17.8,
+                18,
+                20.5,
+                17
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Attn total +90.5 · stuck 9%→19%→13%"
+            },
+            {
+              "name": "Cortex_4S_Base",
+              "color": "#c084fc",
+              "values": [
+                14.8,
+                17.8,
+                16.3,
+                16.8,
+                20
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Base total +85.5 · stuck 10%→9%→12%"
+            },
+            {
+              "name": "GenomeGrown_4S",
+              "color": "#f59e0b",
+              "values": [
+                9.8,
+                11,
+                8,
+                8,
+                8.3
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "GenomeGrown_4S total +45.0 · stuck 3%→6%→6% (all-time low!)"
+            }
+          ]
+        },
+        "shoot_predator_flash": {
+          "label": "Shoot + hunter + flash",
+          "title": "Run 50 — 20-round learning curves",
+          "meaning": "Same 4-round blocks on the shoot-and-hunter world. Higher is better.",
+          "type": "line",
+          "yMin": 0,
+          "yMax": 32,
+          "yLabel": "Points in each 4-round block (higher is better)",
+          "xLabels": [
+            "R1–4",
+            "R5–8",
+            "R9–12",
+            "R13–16",
+            "R17–20"
+          ],
+          "series": [
+            {
+              "name": "T6_MultiBite",
+              "color": "#34d399",
+              "values": [
+                20.5,
+                18.8,
+                25.5,
+                22.3,
+                28
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "T6_MultiBite total +115.0 · stuck 8%→19%→10%"
+            },
+            {
+              "name": "Cortex_4S_Base",
+              "color": "#38bdf8",
+              "values": [
+                18.3,
+                16.5,
+                12,
+                13.8,
+                13.3
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Base total +73.8 · stuck 12%→26%→31%"
+            },
+            {
+              "name": "Cortex_4S_Attn",
+              "color": "#f87171",
+              "values": [
+                16,
+                7.5,
+                7.5,
+                7,
+                12.8
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Attn total +50.8 · stuck 11%→30%→36% (L3 drift!)"
+            }
+          ]
+        },
+        "stuck_creep": {
+          "label": "Wall-stuck creep",
+          "title": "Run 50 — 20-round learning curves",
+          "meaning": "Wall-stuck percent late in the 20-round life. Lower is better.",
+          "type": "line",
+          "yMin": 0,
+          "yMax": 42,
+          "yLabel": "Wall-stuck percent (lower is better)",
+          "xLabels": [
+            "R1–4",
+            "R9–12",
+            "R17–20"
+          ],
+          "series": [
+            {
+              "name": "Cortex_4S_Attn · shoot_pred",
+              "color": "#f87171",
+              "values": [
+                11,
+                30,
+                36
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Attn · shoot_pred total 3.3× creep! · stuck L3 saturation"
+            },
+            {
+              "name": "Cortex_4S_Base · shoot_pred",
+              "color": "#fb7185",
+              "values": [
+                12,
+                26,
+                31
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Base · shoot_pred total 2.6× creep · stuck L3 saturation"
+            },
+            {
+              "name": "Cortex_4S_Attn · hard_pred",
+              "color": "#f59e0b",
+              "values": [
+                16,
+                24,
+                26
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "Cortex_4S_Attn · hard_pred total 1.6× creep · stuck Post-R12 slip"
+            },
+            {
+              "name": "T6_MultiBite · hard_pred",
+              "color": "#38bdf8",
+              "values": [
+                9,
+                10,
+                10
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "T6_MultiBite · hard_pred total Flat! · stuck 1-Hop immune"
+            },
+            {
+              "name": "GenomeGrown_4S · garden",
+              "color": "#34d399",
+              "values": [
+                3,
+                6,
+                6
+              ],
+              "confirmed": false,
+              "status": "screen",
+              "tooltip": "GenomeGrown_4S · garden total All-time low · stuck T7 balanced"
+            }
+          ]
+        }
+      },
+      "designed_modules": true,
+      "growth_progress": false,
+      "span": "half"
+    },
+    {
+      "id": "r49-attention",
+      "tab": "latest",
+      "track": "bug",
+      "title": "Run 49 — threat-preserving attention (16 seeds)",
+      "meaning": "Uses designed parts — shown for the record, not growth progress, and never a confirmed growth win. Score with attention off, with two earlier attention styles, and with threat-safe attention (the right-hand bar in each group). Threat-safe was designed to keep the bug from ignoring poison. 12/16 on several hard and shoot comparisons; plotted as local-bar-only because not every world met the official 12/16 versus both champion and control. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "4S · Hard",
+          "bars": [
+            {
+              "name": "Off",
+              "value": -7.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S · Hard off: -7.7"
+            },
+            {
+              "name": "Divisive all",
+              "value": -8.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "DivNorm_All: -8.9"
+            },
+            {
+              "name": "WTA",
+              "value": -4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WTA: -4"
+            },
+            {
+              "name": "Threat-safe",
+              "value": -2.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Threat-safe: -2.8 · 12/16 (+4.9)\nR58 +3.3, cgt 6.7; cured R43 poison blinding"
+            }
+          ]
+        },
+        {
+          "label": "4S · Shoot",
+          "bars": [
+            {
+              "name": "Off",
+              "value": 24.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S · Shoot off: 24.6"
+            },
+            {
+              "name": "Divisive all",
+              "value": 39.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "DivNorm_All: 39.9"
+            },
+            {
+              "name": "WTA",
+              "value": 33.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WTA: 33.4"
+            },
+            {
+              "name": "Threat-safe",
+              "value": 34.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Threat-safe: 34.3 · 12/16 (+9.7)\n+39% score, stuns nearly doubled (2.1 vs 1.1)"
+            }
+          ]
+        },
+        {
+          "label": "4S · Garden",
+          "bars": [
+            {
+              "name": "Off",
+              "value": 27.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S · Garden off: 27.9"
+            },
+            {
+              "name": "Divisive all",
+              "value": 25.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "DivNorm_All: 25.1"
+            },
+            {
+              "name": "WTA",
+              "value": 29.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WTA: 29.1"
+            },
+            {
+              "name": "Threat-safe",
+              "value": 29.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Threat-safe: 29.2 · 9/16 (+1.3)\n3/3 sweep on Cortex_4S (33/48 = 68.8%)"
+            }
+          ]
+        },
+        {
+          "label": "T6 · Hard",
+          "bars": [
+            {
+              "name": "Off",
+              "value": -10.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 · Hard off: -10.6"
+            },
+            {
+              "name": "Divisive all",
+              "value": -20.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "DivNorm_All: -20.9"
+            },
+            {
+              "name": "WTA",
+              "value": -3.5,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WTA: -3.5"
+            },
+            {
+              "name": "Threat-safe",
+              "value": -3.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Threat-safe: -3.3 · 12/16 (+7.3)\nReversed R43 0/16 (-22.3) -> 12/16 (-3.3)!"
+            }
+          ]
+        },
+        {
+          "label": "T6 · Shoot",
+          "bars": [
+            {
+              "name": "Off",
+              "value": 44.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 · Shoot off: 44.9"
+            },
+            {
+              "name": "Divisive all",
+              "value": 48.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "DivNorm_All: 48.6"
+            },
+            {
+              "name": "WTA",
+              "value": 44.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WTA: 44.1"
+            },
+            {
+              "name": "Threat-safe",
+              "value": 50.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Threat-safe: 50.6 · 9/16 (+5.7)\nALL-TIME threat-safe shoot record (+50.6, R58 +29.8)"
+            }
+          ]
+        },
+        {
+          "label": "T6 · Garden",
+          "bars": [
+            {
+              "name": "Off",
+              "value": 31.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 · Garden off: 31.1"
+            },
+            {
+              "name": "Divisive all",
+              "value": 28,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "DivNorm_All: 28"
+            },
+            {
+              "name": "WTA",
+              "value": 35.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WTA: 35.8"
+            },
+            {
+              "name": "Threat-safe",
+              "value": 29.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Threat-safe: 29.7 · WTA 10/16\nThreatSafe_WTA +35.8 (p dropped 21.6→18.6)"
+            }
+          ]
+        }
+      ],
+      "designed_modules": true,
+      "growth_progress": false,
+      "span": "full"
+    },
+    {
+      "id": "r48-resonance",
+      "tab": "latest",
+      "track": "bug",
+      "title": "Run 48 — membrane resonance and theta binding (Gate-2 screen, 4 seeds)",
+      "meaning": "Uses designed parts — shown for the record, not growth progress, and never a confirmed growth win. First look (4 seeds) at subthreshold resonance and ~8 Hz phase binding versus the base brain and an anti-phase control. Shown with a lighter hatched fill because this is a screen; a 16-seed Gate-3 is running. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "Hard predator world",
+          "bars": [
+            {
+              "name": "Base",
+              "value": 12.3,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Base: 12.3\nMONSTER BREAKTHROUGH: Res+Theta +25.8 (4/4 UNANIMOUS, R1–4 +2.0!) & Res +24.5 (4/4!) vs Base +12.3 & AntiPhase +2.0 (12.9×!); Theta cut R9–12 stk 26.4%→11.0%!"
+            },
+            {
+              "name": "Resonance",
+              "value": 24.5,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Resonance: 24.5"
+            },
+            {
+              "name": "Theta bind",
+              "value": 18.3,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Theta: 18.3"
+            },
+            {
+              "name": "Res+Theta",
+              "value": 25.8,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Full: 25.8"
+            },
+            {
+              "name": "Anti-phase",
+              "value": 2,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Anti-phase control: 2"
+            }
+          ]
+        },
+        {
+          "label": "Flash garden",
+          "bars": [
+            {
+              "name": "Base",
+              "value": 48.8,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Base: 48.8\nRes won 3/4 vs Base (early R1–4 +10.3 vs +7.8); Theta cut R9–12 stuck 25.7%→15.1% (-41%!) & beat AntiPhase (+43.0)"
+            },
+            {
+              "name": "Resonance",
+              "value": 48.8,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Resonance: 48.8"
+            },
+            {
+              "name": "Theta bind",
+              "value": 45.8,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Theta: 45.8"
+            },
+            {
+              "name": "Res+Theta",
+              "value": 47.5,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Full: 47.5"
+            },
+            {
+              "name": "Anti-phase",
+              "value": 43,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Anti-phase control: 43"
+            }
+          ]
+        },
+        {
+          "label": "Shoot + hunter + flash",
+          "bars": [
+            {
+              "name": "Base",
+              "value": 45.3,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Base: 45.3\nTheta_PhaseBind beat Base (+48.3 vs +45.3, R9–12 +16.0 vs +11.0) & slashed R9–12 stuck 22.8%→14.1% (-38%!) — 16-seed Gate-3 running!"
+            },
+            {
+              "name": "Resonance",
+              "value": 39.8,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Resonance: 39.8"
+            },
+            {
+              "name": "Theta bind",
+              "value": 48.3,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Theta: 48.3"
+            },
+            {
+              "name": "Res+Theta",
+              "value": 34,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Full: 34"
+            },
+            {
+              "name": "Anti-phase",
+              "value": 65,
+              "status": "screen",
+              "confirmed": false,
+              "tooltip": "Anti-phase control: 65"
+            }
+          ]
+        }
+      ],
+      "designed_modules": true,
+      "growth_progress": false,
+      "span": "full"
+    },
+    {
+      "id": "foraging-trajectory",
+      "tab": "trajectories",
+      "track": "bug",
+      "title": "Foraging score and wall-stuck over successive bodies",
+      "meaning": "How food-gathering score on two stable color worlds, and wall-stuck percent, changed as glia, callosal wiring, and 0-wire growth were added. These are historical local results, not official 16-seed confirms, so the bars use a lighter hatched fill. Higher score is better; stuck is noted in the tooltip (lower is better).",
+      "type": "line",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "Bare (NoGlia) (R8)",
+          "bars": [
+            {
+              "name": "Color 0",
+              "value": 26.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Bare (NoGlia) R8\nc0 26.3 · c1 21 · stuck 47.8% · wires 100%\nNo glial syncytium; high wall-stuck"
+            },
+            {
+              "name": "Color 1",
+              "value": 21,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "c1 score 21"
+            }
+          ]
+        },
+        {
+          "label": "Glia Shuf (R8)",
+          "bars": [
+            {
+              "name": "Color 0",
+              "value": 12.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Glia Shuf R8\nc0 12.1 · c1 9.4 · stuck 44% · wires 100%\nSpatially permuted 2D glia (causal control)"
+            },
+            {
+              "name": "Color 1",
+              "value": 9.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "c1 score 9.4"
+            }
+          ]
+        },
+        {
+          "label": "G8-5 (2D Glia) (R8)",
+          "bars": [
+            {
+              "name": "Color 0",
+              "value": 51.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "G8-5 (2D Glia) R8\nc0 51.8 · c1 57.9 · stuck 9.5% · wires 100%\n32/32 unanimous vs Shuf; cut stuck 5×"
+            },
+            {
+              "name": "Color 1",
+              "value": 57.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "c1 score 57.9"
+            }
+          ]
+        },
+        {
+          "label": "T-6 Callosal (R20)",
+          "bars": [
+            {
+              "name": "Color 0",
+              "value": 67.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6 Callosal R20\nc0 67.3 · c1 65.4 · stuck 9.8% · wires 100%\nBilateral callosal mirroring + Connexin-43"
+            },
+            {
+              "name": "Color 1",
+              "value": 65.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "c1 score 65.4"
+            }
+          ]
+        },
+        {
+          "label": "WS-9 (0-Wire) (R25)",
+          "bars": [
+            {
+              "name": "Color 0",
+              "value": 64.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9 (0-Wire) R25\nc0 64.1 · c1 58.6 · stuck 12.4% · wires 23%\n0 birth wires; beat 100%-prewired G8 on 3/3 sets"
+            },
+            {
+              "name": "Color 1",
+              "value": 58.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "c1 score 58.6"
+            }
+          ]
+        },
+        {
+          "label": "WallScaff 0W (R38)",
+          "bars": [
+            {
+              "name": "Color 0",
+              "value": 79.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WallScaff 0W R38\nc0 79.6 · c1 63.3 · stuck 13.9% · wires 17%\n7% wall + 0% visual birth wires; ALL-TIME peak!"
+            },
+            {
+              "name": "Color 1",
+              "value": 63.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "c1 score 63.3"
+            }
+          ]
+        },
+        {
+          "label": "T6 Multi-Bite (R41)",
+          "bars": [
+            {
+              "name": "Color 0",
+              "value": 66,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T6 Multi-Bite R41\nc0 66 · c1 38.3 · stuck 11.5% · wires 100%\n0% stable loss + +38.3 flip (R78 +16.1)!"
+            },
+            {
+              "name": "Color 1",
+              "value": 38.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "c1 score 38.3"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "half"
+    },
+    {
+      "id": "predator-trajectory",
+      "tab": "trajectories",
+      "track": "bug",
+      "title": "Hard predator survival over successive bodies",
+      "meaning": "Total 8-round score (and late-life R5–8 in the tooltip) on the hard predator world, from frozen v3h below zero up through stretched cortices. Historical local results, shown with a lighter hatched fill. Higher is better.",
+      "type": "line",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "v3h Frozen (R20)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": -23,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "v3h Frozen total -23 · R5–8 -11.5 · stuck 19%\nOriginal frozen baseline"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": -11.5,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: -11.5"
+            }
+          ]
+        },
+        {
+          "label": "Deep4 Birth (R40)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": -17.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep4 Birth total -17.4 · R5–8 -6.2 · stuck 17.8%\nAll 4 cortical layers awake at tick 0"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": -6.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: -6.2"
+            }
+          ]
+        },
+        {
+          "label": "G8-5 Glia (R8)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": -8.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "G8-5 Glia total -8.6 · R5–8 -1.4 · stuck 11.2%\nFirst 2D glia syncytium"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": -1.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: -1.4"
+            }
+          ]
+        },
+        {
+          "label": "WS-9 0-Wire (R25)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": -2.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9 0-Wire total -2.8 · R5–8 1.5 · stuck 14%\n0 birth wires -> 23% sparse"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": 1.5,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: 1.5"
+            }
+          ]
+        },
+        {
+          "label": "T-6 Callosal (R20)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": 0,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6 Callosal total 0 · R5–8 6.2 · stuck 8.8%\nFirst non-negative hard_predator"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": 6.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: 6.2"
+            }
+          ]
+        },
+        {
+          "label": "Stretch 3S (R31)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": 2.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Stretch 3S total 2.8 · R5–8 6.3 · stuck 10.6%\nFirst solidly positive 8-rd hard_predator"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": 6.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: 6.3"
+            }
+          ]
+        },
+        {
+          "label": "pl.devStretch (R40)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": 2.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "pl.devStretch total 2.6 · R5–8 6 · stuck 12%\nNative task-agnostic BFS engine flag (15/16)"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": 6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: 6"
+            }
+          ]
+        },
+        {
+          "label": "4S + AttnWta (R49)",
+          "bars": [
+            {
+              "name": "Total",
+              "value": -2.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "4S + AttnWta total -2.8 · R5–8 3.3 · stuck 21.1%\n+4.9 over R49 Base (-7.7), 12/16 wins"
+            },
+            {
+              "name": "Rounds 5–8",
+              "value": 3.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Late-life R5–8: 3.3"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "half"
+    },
+    {
+      "id": "zerowire-trajectory",
+      "tab": "trajectories",
+      "track": "bug",
+      "title": "From zero birth visual wires to beating prewired scores",
+      "meaning": "Score of 0-wire growing bodies on a stable garden (and a second world in the tooltip). Historical local results, shown with a lighter hatched fill. Higher is better.",
+      "type": "line",
+      "yLabel": "Stable-garden score (higher is better)",
+      "groups": [
+        {
+          "label": "Stig Pure (0 STDP) (R10)",
+          "bars": [
+            {
+              "name": "Garden c0",
+              "value": 25,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Stig Pure (0 STDP) c0 25 · swapped_c1 25 · wires 25%\n29/32 vs Shuf with zero STDP"
+            }
+          ]
+        },
+        {
+          "label": "Pure0W 4S ObjMem (R38)",
+          "bars": [
+            {
+              "name": "Garden c0",
+              "value": 40.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Pure0W 4S ObjMem c0 40.4 · shoot_pred 15.4 · wires 26%\n0% birth wires everywhere + 4-stage"
+            }
+          ]
+        },
+        {
+          "label": "WS-9 Callosal (R25)",
+          "bars": [
+            {
+              "name": "Garden c0",
+              "value": 64.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9 Callosal c0 64.1 · swapped_c1 58.6 · wires 23%\n96.5% Sperry 180° invariance"
+            }
+          ]
+        },
+        {
+          "label": "WallScaff 0W Reop (R39)",
+          "bars": [
+            {
+              "name": "Garden c0",
+              "value": 63.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WallScaff 0W Reop c0 63.3 · flip_c0_c1 31.4 · wires 17%\nMulti-Bite MMP-9 reopened sparse CP (+27.4 R58, 14/16)"
+            }
+          ]
+        },
+        {
+          "label": "WallScaff 0W 4S (R38)",
+          "bars": [
+            {
+              "name": "Garden c0",
+              "value": 71.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WallScaff 0W 4S c0 71.6 · shoot_pred 35.8 · wires 36%\nBeat 1Hop 11/16 on flash_garden (+19.4 vs +11.6)"
+            }
+          ]
+        },
+        {
+          "label": "WallScaff 0W 1Hop (R38)",
+          "bars": [
+            {
+              "name": "Garden c0",
+              "value": 79.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WallScaff 0W 1Hop c0 79.6 · shoot_pred 40.2 · wires 17%\nALL-TIME normal_c0 peak (+79.6) from 0% visual birth wires"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "full"
+    },
+    {
+      "id": "stretch-paired",
+      "tab": "stretching",
+      "track": "bug",
+      "title": "Stretched cortex versus all layers awake at birth",
+      "meaning": "Each pair is the same architecture grown with staged “resolution stretching” versus the same body with every layer awake at tick 0. Paired 16-seed cohorts. Historical local results, shown with a lighter hatched fill. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "R31 hard",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 2.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R31 hard stretched 2.8 vs birth -11.3 · 12/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": -11.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: -11.3"
+            }
+          ]
+        },
+        {
+          "label": "R36b hard",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": -2.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R36b hard stretched -2.7 vs birth -18.6 · 15/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": -18.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: -18.6"
+            }
+          ]
+        },
+        {
+          "label": "R36b shoot",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 36.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R36b shoot stretched 36.8 vs birth 23 · 12/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": 23,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: 23"
+            }
+          ]
+        },
+        {
+          "label": "R37 garden",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 30.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R37 garden stretched 30.8 vs birth 24.3 · 13/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": 24.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: 24.3"
+            }
+          ]
+        },
+        {
+          "label": "R37 shoot",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 44.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R37 shoot stretched 44.3 vs birth 33.6 · 8/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": 33.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: 33.6"
+            }
+          ]
+        },
+        {
+          "label": "R40 hard",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 2.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R40 hard stretched 2.6 vs birth -17.4 · 15/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": -17.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: -17.4"
+            }
+          ]
+        },
+        {
+          "label": "R40 garden",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 28.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R40 garden stretched 28.6 vs birth 21.7 · 11/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": 21.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: 21.7"
+            }
+          ]
+        },
+        {
+          "label": "R44b garden",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 18.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R44b garden stretched 18.3 vs birth 13.4 · 13/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": 13.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: 13.4"
+            }
+          ]
+        },
+        {
+          "label": "R44b shoot",
+          "bars": [
+            {
+              "name": "Stretched",
+              "value": 18.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R44b shoot stretched 18.9 vs birth 10.3 · 14/16"
+            },
+            {
+              "name": "Awake at birth",
+              "value": 10.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Deep-from-birth: 10.3"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "half"
+    },
+    {
+      "id": "stretch-cohorts",
+      "tab": "stretching",
+      "track": "bug",
+      "title": "Replication across eight independent stretched-cortex cohorts",
+      "meaning": "Percent of paired wins for resolution stretching versus awake-at-birth, in each cohort (128 seeds in all). Historical local results. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Paired-win percent (higher is better)",
+      "yMin": 0,
+      "yMax": 100,
+      "groups": [
+        {
+          "label": "R31",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 68.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R31 68.8 (33/48)\n3-Stage inside-tissue spiking cortex (L2a+L2b)"
+            }
+          ]
+        },
+        {
+          "label": "R34",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 65.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R34 65.6 (21/32)\nVelocity + 2-Eye spatial coincidence"
+            }
+          ]
+        },
+        {
+          "label": "R36b",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 75,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R36b 75 (36/48)\n4-Stage Hierarchical (ObjMem + 2-Eye L2s)"
+            }
+          ]
+        },
+        {
+          "label": "R37",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 66.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R37 66.7 (32/48)\nTract-restricted 3-tick delay (d=15 on L2d only)"
+            }
+          ]
+        },
+        {
+          "label": "R40",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 75,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R40 75 (36/48)\nNative task-agnostic BFS pl.devStretch (15/16 hard!)"
+            }
+          ]
+        },
+        {
+          "label": "R41",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 79.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R41 79.7 (51/64)\nGrandUnified_4S across 4 non-flip regimes"
+            }
+          ]
+        },
+        {
+          "label": "R44a",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 62.5,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R44a 62.5 (30/48)\n1st 100% native growCell() 4-stage DNA (3/3 blocks)"
+            }
+          ]
+        },
+        {
+          "label": "R44b",
+          "bars": [
+            {
+              "name": "Win %",
+              "value": 68.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R44b 68.8 (33/48)\nT7-calibrated native growCell() 4S (4.7% garden stk!)"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "half"
+    },
+    {
+      "id": "stretch-ablations",
+      "tab": "stretching",
+      "track": "bug",
+      "title": "What the stretched cortex needs, and a wall-stuck record",
+      "meaning": "Ablations that take pieces out of the stretched design, plus the genome-grown wall-stuck result. Read the tooltip for the world and the note. Historical local results.",
+      "type": "hbar",
+      "yLabel": "Reported value",
+      "groups": [
+        {
+          "label": "R31 Full Stretch",
+          "bars": [
+            {
+              "name": "hard_predator",
+              "value": 2.8,
+              "color": "#34d399",
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R31 Full Stretch = 2.8 (hard_predator)\nFull 3-Stage + radial-glia scaffolding + gyro reset"
+            }
+          ]
+        },
+        {
+          "label": "R31 No RadGlia",
+          "bars": [
+            {
+              "name": "−10.2 pts (12/16)",
+              "value": -7.4,
+              "color": "#f87171",
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R31 No RadGlia = -7.4 (−10.2 pts (12/16))\nRemoving radial-glia inheritance collapses score"
+            }
+          ]
+        },
+        {
+          "label": "R36b Global d",
+          "bars": [
+            {
+              "name": "garden stk 32.8%",
+              "value": -9.5,
+              "color": "#f87171",
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R36b Global d = -9.5 (garden stk 32.8%)\nGlobal pl.myelinDelay lagged L1→L3 reflexes"
+            }
+          ]
+        },
+        {
+          "label": "R37 Tract d=15",
+          "bars": [
+            {
+              "name": "garden +30.8, 10% stk",
+              "value": -2.6,
+              "color": "#38bdf8",
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R37 Tract d=15 = -2.6 (garden +30.8, 10% stk)\nTract-restricted d=15 on L2d cured wall-stuck"
+            }
+          ]
+        },
+        {
+          "label": "R40 Pure Engine",
+          "bars": [
+            {
+              "name": "14/16 vs Deep4 −17.4",
+              "value": -1.9,
+              "color": "#c084fc",
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R40 Pure Engine = -1.9 (14/16 vs Deep4 −17.4)\n100% pure pl.devStretch=1500, zero muffle wrapper"
+            }
+          ]
+        },
+        {
+          "label": "R44b Genome DNA",
+          "bars": [
+            {
+              "name": "garden stk % (record!)",
+              "value": 4.7,
+              "color": "#f59e0b",
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "R44b Genome DNA = 4.7 (garden stk % (record!))\n100% native growCell() 11-band DNA: 4.7% garden stk!"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "full"
+    },
+    {
+      "id": "alien-body",
+      "tab": "frontiers",
+      "track": "bug",
+      "title": "Alien-body test (Run 27): eyes flipped or wheels swapped",
+      "meaning": "Score when the body is normal, when the eyes are rotated 180°, and when the wheels are swapped. WS-9 (0-wire) keeps most of its skill; prewired T-6 and frozen v3h collapse. 16 seeds. Historical local result, shown with a lighter hatched fill. Higher is better.",
+      "type": "grouped-bar",
+      "yLabel": "Score (higher is better)",
+      "groups": [
+        {
+          "label": "Normal Body",
+          "bars": [
+            {
+              "name": "WS-9",
+              "value": 57.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9: 57.6"
+            },
+            {
+              "name": "T-6",
+              "value": 67.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6: 67.1"
+            },
+            {
+              "name": "Frozen v3h",
+              "value": 74.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "v3h: 74.4"
+            },
+            {
+              "name": "Shuffled WS-9",
+              "value": 9.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Shuffled control: 9.1"
+            }
+          ]
+        },
+        {
+          "label": "Sperry 180°",
+          "bars": [
+            {
+              "name": "WS-9",
+              "value": 55.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9: 55.6"
+            },
+            {
+              "name": "T-6",
+              "value": -0.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6: -0.3"
+            },
+            {
+              "name": "Frozen v3h",
+              "value": -3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "v3h: -3"
+            },
+            {
+              "name": "Shuffled WS-9",
+              "value": 12.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Shuffled control: 12.6"
+            }
+          ]
+        },
+        {
+          "label": "Swapped Wheels",
+          "bars": [
+            {
+              "name": "WS-9",
+              "value": 53.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9: 53.6"
+            },
+            {
+              "name": "T-6",
+              "value": -1.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6: -1.3"
+            },
+            {
+              "name": "Frozen v3h",
+              "value": -4.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "v3h: -4.6"
+            },
+            {
+              "name": "Shuffled WS-9",
+              "value": 10.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Shuffled control: 10.7"
+            }
+          ]
+        },
+        {
+          "label": "3-Eye Blind",
+          "bars": [
+            {
+              "name": "WS-9",
+              "value": 22.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9: 22.2"
+            },
+            {
+              "name": "T-6",
+              "value": 34.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6: 34.3"
+            },
+            {
+              "name": "Frozen v3h",
+              "value": 26.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "v3h: 26.9"
+            },
+            {
+              "name": "Shuffled WS-9",
+              "value": 13.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Shuffled control: 13.3"
+            }
+          ]
+        },
+        {
+          "label": "Garden Map",
+          "bars": [
+            {
+              "name": "WS-9",
+              "value": 18.9,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "WS-9: 18.9"
+            },
+            {
+              "name": "T-6",
+              "value": 27.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6: 27.1"
+            },
+            {
+              "name": "Frozen v3h",
+              "value": 39.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "v3h: 39.6"
+            },
+            {
+              "name": "Shuffled WS-9",
+              "value": 5.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Shuffled control: 5.1"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "half"
+    },
+    {
+      "id": "reversal-scatter",
+      "tab": "frontiers",
+      "track": "bug",
+      "title": "Staying good on a stable world, and still reversing when colors flip",
+      "meaning": "Each point is a body: how well it does on a stable-color garden (right is better) versus after a mid-life color flip (up is better). The useful corner is up and to the right. Historical local results, hollow unless later confirmed on the official bar (none of these points are official confirms yet).",
+      "type": "scatter",
+      "xLabel": "Stable-world score (higher is better) →",
+      "yLabel": "Score after the color flip (higher is better)",
+      "points": [
+        {
+          "x": 61.3,
+          "y": -12.4,
+          "label": "T-6 Locked (R26)",
+          "color": "#f87171",
+          "confirmed": false,
+          "status": "local-bar-only",
+          "tooltip": "T-6 Locked (R26)\nstable 61.3 · post-flip R5–8 -12.4\nStrong stable world (+61.3), frozen post-flip (-12.4)"
+        },
+        {
+          "x": 35.1,
+          "y": 8.8,
+          "label": "Bare NoGlia (R26)",
+          "color": "#8ea0bc",
+          "confirmed": false,
+          "status": "local-bar-only",
+          "tooltip": "Bare NoGlia (R26)\nstable 35.1 · post-flip R5–8 8.8\nReverses (+8.8) but weak stable foraging & 38.8% stuck"
+        },
+        {
+          "x": 52.4,
+          "y": 12.7,
+          "label": "T-6 Single-Bite MMP9",
+          "color": "#f59e0b",
+          "confirmed": false,
+          "status": "local-bar-only",
+          "tooltip": "T-6 Single-Bite MMP9\nstable 52.4 · post-flip R5–8 12.7\nR26 (+25.1 swing) but −14% stable cost"
+        },
+        {
+          "x": 60.9,
+          "y": -22.8,
+          "label": "0W Locked (R39)",
+          "color": "#c084fc",
+          "confirmed": false,
+          "status": "local-bar-only",
+          "tooltip": "0W Locked (R39)\nstable 60.9 · post-flip R5–8 -22.8\n17% sparse 0W locked to R1 color -> crash (-22.8)"
+        },
+        {
+          "x": 63.3,
+          "y": 4.6,
+          "label": "0W Multi-Bite MMP9",
+          "color": "#38bdf8",
+          "confirmed": false,
+          "status": "local-bar-only",
+          "tooltip": "0W Multi-Bite MMP9\nstable 63.3 · post-flip R5–8 4.6\nR39: 0% stable loss (+63.3) + +27.4 R58 swing (14/16)!"
+        },
+        {
+          "x": 66,
+          "y": 16.2,
+          "label": "T-6 Multi-Bite LC-NE",
+          "color": "#34d399",
+          "confirmed": false,
+          "status": "local-bar-only",
+          "tooltip": "T-6 Multi-Bite LC-NE\nstable 66 · post-flip R5–8 16.2\nR41/R50 CHAMPION: 0% loss (+66.0), +16.2 R58, +125.5 double-flip!"
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "half"
+    },
+    {
+      "id": "crosstask",
+      "tab": "frontiers",
+      "track": "bug",
+      "title": "The same ideas on other tasks (shoot, lesions, sequences, bandit, text)",
+      "meaning": "Best reported score versus the domain baseline on tasks that are not the usual garden. Units differ (points or percent); read the tooltip. Text book10k is a language-track result shown here for the historical comparison. Lighter hatched fill: not official confirms.",
+      "type": "grouped-bar",
+      "yLabel": "Reported score (see tooltip for units)",
+      "groups": [
+        {
+          "label": "Shoot Flash (R28)",
+          "bars": [
+            {
+              "name": "Baseline",
+              "value": 18.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Baseline 18.6 pts"
+            },
+            {
+              "name": "T-6 Glia (2.56× v3h)",
+              "value": 47.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6 Glia (2.56× v3h): 47.6 pts"
+            }
+          ]
+        },
+        {
+          "label": "Shoot+Hunt (R28→49)",
+          "bars": [
+            {
+              "name": "Baseline",
+              "value": 15.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Baseline 15.8 pts"
+            },
+            {
+              "name": "T-6 + Threat-Safe Attn (3.20× v3h!)",
+              "value": 50.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6 + Threat-Safe Attn (3.20× v3h!): 50.6 pts"
+            }
+          ]
+        },
+        {
+          "label": "2-Eye Lesion R58 (R23)",
+          "bars": [
+            {
+              "name": "Baseline",
+              "value": 9.4,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Baseline 9.4 pts"
+            },
+            {
+              "name": "T-6 Glia (2.90× Bare, 16/16)",
+              "value": 27.3,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "T-6 Glia (2.90× Bare, 16/16): 27.3 pts"
+            }
+          ]
+        },
+        {
+          "label": "seqchoice deepURSx3",
+          "bars": [
+            {
+              "name": "Baseline",
+              "value": 70.8,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Baseline 70.8 %"
+            },
+            {
+              "name": "U-1 Glia (+5.42 pp, 48 seeds)",
+              "value": 76.2,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "U-1 Glia (+5.42 pp, 48 seeds): 76.2 %"
+            }
+          ]
+        },
+        {
+          "label": "bandit_rev unifiedR",
+          "bars": [
+            {
+              "name": "Baseline",
+              "value": 61.1,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Baseline 61.1 %"
+            },
+            {
+              "name": "U-1 + pl.devStretch (+0.51 pp)",
+              "value": 61.6,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "U-1 + pl.devStretch (+0.51 pp): 61.6 %"
+            }
+          ]
+        },
+        {
+          "label": "book10k Text (R42)",
+          "bars": [
+            {
+              "name": "Baseline",
+              "value": 44.7,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "Baseline 44.7 ×.1"
+            },
+            {
+              "name": "P.gliaNormSurp (4.4781, 3.466 bpc)",
+              "value": 44.78,
+              "status": "local-bar-only",
+              "confirmed": false,
+              "tooltip": "P.gliaNormSurp (4.4781, 3.466 bpc): 44.78 ×.1"
+            }
+          ]
+        }
+      ],
+      "designed_modules": false,
+      "growth_progress": true,
+      "span": "full"
+    }
+  ]
+}

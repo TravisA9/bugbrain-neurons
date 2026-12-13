@@ -24,7 +24,7 @@ if ($config['driver'] === 'sqlite') {
 }
 $app = new App($db, $config);
 $app->migrate();
-echo "Schema is current. Added any missing job, project, worker, lease, and result columns. Existing rows were kept.\n";
+echo "Schema is current. Added any missing job, project, worker, lease, result, and research_runs columns. Existing rows were kept.\n";
 $restored = $app->repairInverseDiscoveryTimes();
 echo $restored
     ? 'Inverse discoveries: restored the first-found time on ' . $restored . " circuits that had been overwritten by a later submit.\n"

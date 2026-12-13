@@ -43,6 +43,7 @@ function coord_private_root(): string
 
 $private = coord_private_root();
 require $private . '/src/App.php';
+require $private . '/src/Research.php';
 require $private . '/src/pages.php';
 require $private . '/src/setup.php';
 
@@ -141,6 +142,17 @@ function coord_busy(string $path): void
     echo '<!doctype html><meta charset="utf-8"><title>Compute Lab is busy</title>'
         . '<meta http-equiv="refresh" content="5"><p style="font-family:sans-serif">Compute Lab is busy for a moment. This page will try again in a few seconds.</p>';
 }
+
+function coord_research(App $app, string $private): Research
+{
+    $hash = Research::tokenHashFrom($app->config, $private);
+    $charts = $private . '/research_charts.json';
+    if (!is_file($charts)) {
+        $charts = dirname($private) . '/data/research_charts.json';
+    }
+    return new Research($app->db, $app->clock, $hash, is_file($charts) ? $charts : '');
+}
+
 
 function coord_json(int $code, array $body): void
 {
@@ -385,6 +397,18 @@ function coord_static(string $path, string $method, array $config, string $priva
         echo labCss();
         return true;
     }
+    if ($path === '/assets/research.js' && $method === 'GET') {
+        $file = $private . '/research.js';
+        if (!is_file($file)) {
+            coord_json(404, ['ok' => false, 'error' => 'Not found.']);
+            return true;
+        }
+        header('Content-Type: application/javascript; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        readfile($file);
+        return true;
+    }
     $icons = [
         '/favicon.svg' => ['favicon.svg', 'image/svg+xml'],
         '/favicon.ico' => ['favicon.ico', 'image/x-icon'],
@@ -506,6 +530,104 @@ $app->migrate();
 try {
     if ($path === '/' && $method === 'GET') {
         coord_html(pageHome($app, coord_who($app, 'home'), coord_home_computers($app)));
+        return;
+    }
+    if ($path === '/research' && $method === 'GET') {
+        coord_html(pageResearch($app, coord_who($app, 'research')));
+        return;
+    }
+    if ($path === '/research.json' && $method === 'GET') {
+        $research = coord_research($app, $private);
+        header('Cache-Control: no-store');
+        coord_json(200, $research->publicPayload());
+        return;
+    }
+    if ($path === '/api/v1/research-runs' && $method === 'POST') {
+        $research = coord_research($app, $private);
+        if (!$research->ingestConfigured()) {
+            coord_json(503, [
+                'ok' => false,
+                'error' => 'Research ingest is not configured on this server. The owner needs to set a research_token_hash (see SUBMITTING_RESULTS.md). This is a dedicated research token, not a volunteer worker token.',
+            ]);
+            return;
+        }
+        $provided = coord_bearer();
+        if (!$research->tokenOk($provided)) {
+            coord_json(401, [
+                'ok' => false,
+                'error' => 'Unknown or missing research token. Send "Authorization: Bearer <token>" using the dedicated research ingest token. Do not use a volunteer worker token.',
+            ]);
+            return;
+        }
+        if (!$app->rateLimit('research:' . hash('sha256', $provided), 60)) {
+            coord_json(429, ['ok' => false, 'error' => 'Too many submissions. Try again in a minute.']);
+            return;
+        }
+        try {
+            $body = coord_body(Research::MAX_BODY);
+        } catch (InvalidArgumentException $e) {
+            coord_json(400, ['ok' => false, 'error' => $e->getMessage(), 'fields' => ['body' => $e->getMessage()]]);
+            return;
+        }
+        $checked = Research::validate($body);
+        if (!isset($checked['ok'])) {
+            coord_json(400, ['ok' => false, 'error' => $checked['error'], 'fields' => $checked['fields']]);
+            return;
+        }
+        $saved = $research->upsert($checked['record']);
+        coord_json($saved['created'] ? 201 : 200, $saved);
+        return;
+    }
+    if ($path === '/api/v1/research-runs' && $method === 'GET') {
+        $research = coord_research($app, $private);
+        header('Cache-Control: no-store');
+        coord_json(200, $research->publicPayload());
+        return;
+    }
+    if ($path === '/api/v1/research-seeds' && $method === 'POST') {
+        $research = coord_research($app, $private);
+        if (!$research->ingestConfigured()) {
+            coord_json(503, [
+                'ok' => false,
+                'error' => 'Research ingest is not configured on this server. The owner needs to set a research_token_hash (see SUBMITTING_RESULTS.md). This is a dedicated research token, not a volunteer worker token.',
+            ]);
+            return;
+        }
+        $provided = coord_bearer();
+        if (!$research->tokenOk($provided)) {
+            coord_json(401, [
+                'ok' => false,
+                'error' => 'Unknown or missing research token. Send "Authorization: Bearer <token>" using the dedicated research ingest token. Do not use a volunteer worker token.',
+            ]);
+            return;
+        }
+        if (!$app->rateLimit('research:' . hash('sha256', $provided), 60)) {
+            coord_json(429, ['ok' => false, 'error' => 'Too many submissions. Try again in a minute.']);
+            return;
+        }
+        try {
+            $body = coord_body(65536);
+        } catch (InvalidArgumentException $e) {
+            coord_json(400, ['ok' => false, 'error' => $e->getMessage(), 'fields' => ['body' => $e->getMessage()]]);
+            return;
+        }
+        $checked = Research::validateSeed($body);
+        if (!isset($checked['ok'])) {
+            coord_json(400, ['ok' => false, 'error' => $checked['error'], 'fields' => $checked['fields']]);
+            return;
+        }
+        $saved = $research->upsertSeed($checked['seed']);
+        if (empty($saved['ok'])) {
+            coord_json(409, $saved);
+            return;
+        }
+        coord_json($saved['created'] ? 201 : 200, $saved);
+        return;
+    }
+    if ($path === '/api/v1/research-seeds' && $method === 'GET') {
+        $research = coord_research($app, $private);
+        header('Cache-Control: no-store');
+        coord_json(200, ['ok' => true, 'seed_registry' => $research->allSeeds()]);
         return;
     }
     if ($path === '/experiments.json' && $method === 'GET') {

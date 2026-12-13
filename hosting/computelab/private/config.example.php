@@ -61,4 +61,10 @@ return [
     'engine_js' => dirname(__DIR__, 3) . '/spikefoundry/engine.js',
     'lab_html' => dirname(__DIR__, 3) . '/spikefoundry/lab.html',
     'protocol' => dirname(__DIR__) . '/PROTOCOL.txt',
+    /* SHA-256 hex of the research ingest token. This is NOT a volunteer worker token.
+     * Leave empty to disable POST /api/v1/research-runs. You can also put the same
+     * hash in private/research_token.hash or the COORD_RESEARCH_TOKEN_HASH env var.
+     * Generate one with: php tools/set_research_token.php
+     * Never put the raw token in this file or in git. */
+    'research_token_hash' => '',
 ];

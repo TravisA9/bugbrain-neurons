@@ -498,6 +498,7 @@ function navLinks(string $base, array $nav): string
     $items = [
         ['home', 'Home', $base === '' ? '/' : $base . '/'],
         ['explore', 'Explore', $base . '/explore'],
+        ['research', 'Research', $base . '/research'],
         ['discoveries', 'Discoveries', $base . '/discoveries'],
         ['join', 'Join', $base . '/join'],
         ['owner', 'Owner', $base . '/owner'],
@@ -2180,4 +2181,154 @@ function pageOwner(App $app, string $csrf, array $nav = [], string $error = '', 
     /* Keeps each computer's Resources state (Stopped / Starting… / running) current without a reload. */
         $poll = '<script>(function(){var u=' . json_encode($base . '/owner/run.json', JSON_UNESCAPED_SLASHES) . ';function tick(){if(document.hidden)return;fetch(u,{credentials:"same-origin",headers:{"Accept":"application/json"}}).then(function(r){return r.json();}).then(function(d){(d.computers||[]).forEach(function(c){var card=document.querySelector("[data-computer=\'"+c.id+"\']");if(!card)return;var f=card.querySelector("form[data-resources]");if(f&&f.__run)f.__run(c);var n=card.querySelector("[data-tone]");if(n&&c.tone)n.className="computer-name is-"+c.tone;var j=card.querySelector("[data-jobs-now]");if(j&&c.jobsLine)j.textContent=c.jobsLine;var s=card.querySelector("[data-seen]");if(s&&c.seen)s.textContent=c.seen;var e=card.querySelector("[data-effective]");if(e&&!(Date.now()<+(e.getAttribute("data-until")||0))&&e.textContent!=="Saving…")e.textContent=c.effective;var hb=card.querySelector("[data-health]");if(c.healthHtml){if(hb){hb.outerHTML=c.healthHtml;}else{var meta=card.querySelector(".owner-meta");if(meta)meta.insertAdjacentHTML("beforebegin",c.healthHtml);}}else if(hb){hb.remove();}});}).catch(function(){});}setInterval(tick,15000);})();</script>';
 return layout('Owner', $body, $base, $nav, ['foot' => resourceScript() . $poll]);
+}
+
+
+function pageResearch(App $app, array $nav): string
+{
+    $base = $app->base();
+    $body = '<section class="heading research-head"><div>'
+        . '<div class="eyebrow">Live research ledger</div>'
+        . '<h1>How the brains are growing</h1>'
+        . '<p class="sub">A shared record of every test, from any agent.</p>'
+        . '<ul class="research-rules">'
+        . '<li>Only brains <b>grown from general rules</b> count as growth progress.</li>'
+        . '<li><b>Confirmed</b> (solid fill) is a written 16-seed head-to-head that met the official bar: at least 12/16 paired wins versus the champion, 12/16 versus a shuffled or causal control, a no-harm guard, and both predator and garden worlds.</li>'
+        . '<li>Other grown-from-rules results stay on the growth graphs, marked by fill style.</li>'
+        . '<li>Tests that <b>use designed parts</b> are shown and tagged, but they stay off those graphs and the headline, and cannot be confirmed growth wins.</li>'
+        . '</ul>'
+        . '</div></section>'
+        . '<div id="research-banner" class="research-banner" hidden></div>'
+        . '<section class="kpis" id="research-kpis" aria-label="Research totals"></section>'
+        . '<div class="research-filters" role="group" aria-label="Track filter">'
+        . '<span class="quiet">Track:</span>'
+        . '<button type="button" class="pill is-active" data-track="all">All</button>'
+        . '<button type="button" class="pill" data-track="bug">Bug worlds</button>'
+        . '<button type="button" class="pill" data-track="language">Language</button>'
+        . '</div>'
+        . '<nav class="research-tabs" role="tablist" aria-label="Research charts">'
+        . '<button type="button" class="btn is-active" data-tab="latest" role="tab" aria-selected="true">Latest experiments</button>'
+        . '<button type="button" class="btn" data-tab="trajectories" role="tab" aria-selected="false">Core trajectories</button>'
+        . '<button type="button" class="btn" data-tab="stretching" role="tab" aria-selected="false">Resolution stretching</button>'
+        . '<button type="button" class="btn" data-tab="frontiers" role="tab" aria-selected="false">Stress tests &amp; other tasks</button>'
+        . '<button type="button" class="btn" data-tab="by-world" role="tab" aria-selected="false">Scores by world</button>'
+        . '<button type="button" class="btn" data-tab="ledger" role="tab" aria-selected="false">All records</button>'
+        . '</nav>'
+        . '<div class="research-legend" role="note">'
+        . '<span class="lg-item"><span class="lg-solid"></span> Solid fill: official confirm</span>'
+        . '<span class="lg-item"><span class="lg-hatch"></span> Solid + light hatch: screen, tune, or local bar</span>'
+        . '<span class="lg-item"><span class="lg-fail"></span> Solid, light edge: did not confirm</span>'
+        . '<span class="lg-item"><span class="lg-run"></span> Dotted gold border + “running” label: running</span>'
+        . '<span class="lg-item"><span class="badge b-designed">uses designed parts</span> Shown, off the growth-progress graphs</span></div>'
+        . '<div id="research-charts" class="research-charts"></div>'
+        . '<section class="research-panel" aria-labelledby="timeline-title">'
+        . '<div class="card-hd"><h2 id="timeline-title">Progress timeline</h2>'
+        . '<p>Newest first. Every finished or running test appears here. Results that use designed parts are tagged and do not count as growth wins.</p></div>'
+        . '<ol id="research-timeline" class="research-timeline"></ol>'
+        . '</section>'
+        . '<section class="research-panel" aria-labelledby="seeds-title">'
+        . '<div class="card-hd"><h2 id="seeds-title">Seed registry</h2>'
+        . '<p>Reserve a block here before you run. Namespaces are <span class="mono">bug-growth</span> (arenas and bug worlds) and <span class="mono">text-k</span> (language). Status is reserved, running, or spent. Overlapping ranges in the same namespace are rejected.</p></div>'
+        . '<div class="ledger-wrap"><table><thead><tr><th>Namespace</th><th>Range</th><th>Status</th><th>Agent</th><th>Experiment</th><th>Notes</th></tr></thead>'
+        . '<tbody id="research-seeds"></tbody></table></div>'
+        . '</section>'
+        . '<p class="quiet research-foot">Agents append a result by posting one JSON record, and reserve seeds at <span class="mono">/api/v1/research-seeds</span>. See <span class="mono">SUBMITTING_RESULTS.md</span>. This page replaces the old local dashboard.</p>';
+    $head = researchCss() . '<script>window.RESEARCH_URL=' . jsonForHtml($base . '/research.json') . ';</script>';
+    $foot = '<div id="research-tip" class="research-tip" hidden></div>'
+        . '<script src="' . h($base . '/assets/research.js') . '" defer></script>';
+    return layout('Research', $body, $base, $nav, ['shell' => 'shell research-shell', 'head' => $head, 'foot' => $foot]);
+}
+
+function researchCss(): string
+{
+    return <<<'CSS'
+<style>
+.research-shell{max-width:1320px;color:#e6edf7;font-size:16px;line-height:1.5;--panel:#121826;--panel2:#172033;--c1:#38bdf8;--c2:#34d399;--c3:#f59e0b}
+.research-shell .muted,.research-shell .quiet,.research-shell .tl-meta{color:#8ea0bc}
+.research-head h1{margin:6px 0 10px;font-size:clamp(28px,3.2vw,38px);font-family:var(--display);letter-spacing:-.02em;color:#fff}
+.research-head .sub{margin:0 0 10px;color:#E6EDF3;font-size:18px;line-height:1.45;max-width:60ch}
+.research-rules{margin:0 0 4px;padding:0 0 0 1.15em;max-width:68ch;color:#E6EDF3;font-size:16px;line-height:1.5}
+.research-rules li{margin:0 0 6px}
+.research-rules b{color:#fff}
+.research-banner{margin:18px 0 0;padding:12px 16px;border-radius:12px;border:1px solid rgba(86,180,233,.45);background:linear-gradient(90deg,rgba(86,180,233,.16),rgba(46,204,156,.08));display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:16px;color:#F2F6FA}
+.research-banner .pulse{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2ECC9C;margin-right:8px;box-shadow:0 0 0 0 rgba(46,204,156,.7);animation:rpulse 1.8s infinite}
+@keyframes rpulse{0%{box-shadow:0 0 0 0 rgba(46,204,156,.7)}70%{box-shadow:0 0 0 8px rgba(46,204,156,0)}100%{box-shadow:0 0 0 0 rgba(46,204,156,0)}}
+.kpis{display:grid;grid-template-columns:1.15fr repeat(3,1fr);gap:14px;margin:20px 0}
+.kpi{background:var(--panel);border:1px solid #2A3946;border-radius:12px;padding:16px 16px 14px}
+.kpi-hero{border-color:rgba(52,211,153,.55);background:linear-gradient(180deg,rgba(52,211,153,.12),#121826)}
+.kpi-hero .kpi-val{color:#34d399;font-size:36px}
+.kpi-lbl{font-size:12px;color:#C5D0DA;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.kpi-val{font-size:30px;font-weight:800;margin:4px 0 6px;font-variant-numeric:tabular-nums;color:#fff;line-height:1.1}
+.kpi-note{font-size:13px;color:#C5D0DA;line-height:1.4}
+.kpi-designed{border-color:rgba(245,158,11,.5);background:linear-gradient(180deg,rgba(245,158,11,.1),#121826)}
+.kpi-designed .kpi-val{color:#f59e0b}
+.research-panel{background:var(--panel);border:1px solid #2A3946;border-radius:12px;padding:18px 18px 10px;margin:0 0 20px}
+.research-panel .card-hd h2{margin:0;font-size:20px;color:#fff}
+.research-panel .card-hd p{margin:6px 0 14px;font-size:15px;color:#C5D0DA;max-width:70ch}
+.research-timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0}
+.research-timeline li{display:grid;grid-template-columns:132px 1fr;gap:8px 16px;padding:14px 12px 14px 14px;border-bottom:1px solid #243140;border-left:4px solid #5B6B78;border-radius:0}
+.research-timeline li:last-child{border-bottom:0}
+.research-timeline li.ag-Antigravity{border-left-color:#f59e0b}
+.research-timeline li.ag-GrokBot{border-left-color:#38bdf8}
+.tl-when{font-size:13px;color:#C5D0DA;padding-top:3px;line-height:1.35}
+.tl-title{font-weight:700;font-size:17px;color:#fff}
+.tl-hyp{margin:4px 0 0;font-size:15px;color:#E6EDF3;line-height:1.4}
+.tl-meta{font-size:13px;color:#C5D0DA;margin-top:4px;line-height:1.4}
+.tl-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 4px}
+.agent-chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:1px solid transparent}
+.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.02em;white-space:nowrap;margin-right:0}
+.b-pass{background:#2ECC9C;color:#06241a;border:1px solid #2ECC9C}
+.b-open{background:rgba(86,180,233,.22);color:#B8E0F7;border:1px solid #56B4E9}
+.b-run{background:rgba(230,200,79,.2);color:#F0E442;border:1px solid #E6C84F}
+.b-fail{background:transparent;color:#F4A8AE;border:1.5px solid #E07070}
+.b-queue{background:rgba(204,121,167,.18);color:#E8B4D0;border:1px solid #CC79A7}
+.b-local{background:rgba(204,121,167,.2);color:#E8B4D0;border:1px solid #CC79A7}
+.b-screen{background:rgba(86,180,233,.22);color:#B8E0F7;border:1px solid #56B4E9}
+.b-designed{background:rgba(232,176,90,.18);color:#F0C56E;border:1px solid #E8B05A}
+.research-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+.research-tabs .btn{cursor:pointer;background:var(--panel);color:#E6EDF3;border:1px solid #2A3946;border-radius:8px;padding:8px 14px;font-size:15px;font-weight:600}
+.research-tabs .btn:hover{border-color:#38bdf8;color:#fff}
+.research-tabs .btn.is-active{background:#38bdf8;color:#06131f;border-color:#38bdf8;font-weight:700}
+.research-legend{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;font-size:14px;color:#e6edf7;margin:0 0 16px;padding:10px 12px;background:rgba(18,24,38,.85);border:1px solid #25324a;border-radius:10px}
+.lg-item{display:inline-flex;align-items:center;gap:8px}
+.lg-solid,.lg-hatch,.lg-fail,.lg-run{display:inline-block;width:22px;height:14px;vertical-align:middle;border-radius:3px;flex:0 0 22px}
+.lg-solid{background:#34d399;border:1px solid #34d399}
+.lg-hatch{background:repeating-linear-gradient(-45deg,#38bdf8 0 9px,#0b0f17 9px 11px);border:1px solid #38bdf8}
+.lg-fail{background:#f87171;border:2px solid #e6edf7;opacity:.85}
+.lg-run{background:#38bdf8;border:2px dashed #fbbf24;box-sizing:border-box}
+.research-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;font-size:15px}
+.research-filters .quiet{color:#C5D0DA;font-size:15px}
+.research-filters .pill{cursor:pointer;background:var(--panel2);color:#C5D0DA;border:1px solid #2A3946;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:600}
+.research-filters .pill.is-active{background:rgba(56,189,248,.18);color:#38bdf8;border-color:#38bdf8}
+.chart-card.is-designed{border-color:rgba(232,176,90,.55)}
+.chart-designed-note{margin:8px 0 0;font-size:14px;color:#F0C56E}
+.research-charts{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.chart-card{background:#121826;border:1px solid #25324a;border-radius:12px;padding:16px 16px 14px;grid-column:1/-1}
+.chart-card h2{margin:0;font-size:20px;color:#fff;line-height:1.3}
+.chart-takeaway{margin:8px 0 8px;padding:8px 12px;background:rgba(56,189,248,.1);border-left:4px solid #38bdf8;border-radius:0 8px 8px 0;font-size:15px;line-height:1.4;color:#e6edf7;font-weight:650;max-width:78ch}
+.chart-card.is-designed .chart-takeaway{background:rgba(232,176,90,.1);border-left-color:#E8B05A}
+.chart-card .chart-details{margin:0 0 12px;max-width:80ch;font-size:14px;color:#C5D0DA}
+.chart-card .chart-details summary{cursor:pointer;color:#C5D0DA;font-weight:600;font-size:14px;user-select:none}
+.chart-card .chart-details .meaning{margin:8px 0 0;font-size:14px;color:#C5D0DA;max-width:80ch;line-height:1.45}
+@keyframes research-run-dash{to{stroke-dashoffset:-18}}
+.bar-running{stroke-dasharray:5 4;animation:research-run-dash .7s linear infinite}
+.chart-card .chart-slot{width:100%;min-height:280px}.chart-card.is-full .chart-slot{min-height:340px}.chart-card.is-half{grid-column:auto}.kpi-top{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}.kpi-spark{flex:0 0 auto;opacity:.95}.research-timeline li.is-clickable,.ledger-wrap tr.is-clickable{cursor:pointer}.research-timeline li.is-clickable:hover,.ledger-wrap tr.is-clickable:hover{background:rgba(56,189,248,.06)}.tl-open{margin-top:6px;font-size:12px;font-weight:700;color:#38bdf8}.run-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px 16px;margin:12px 0 4px}.run-head .btn{margin:0}
+.chart-card .chart-tools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.chart-card .pill{cursor:pointer;background:var(--panel2);color:#C5D0DA;border:1px solid #2A3946;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:600}
+.chart-card .pill.is-active{background:rgba(86,180,233,.2);color:#fff;border-color:#56B4E9}
+.chart-key{display:flex;flex-direction:column;gap:8px;margin:12px 0 0;padding-top:4px;font-size:13px;color:#E6EDF3}
+.chart-key-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.chart-key-label{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#C5D0DA;margin-right:4px}
+.research-foot{margin:18px 0 0;font-size:14px;color:#C5D0DA}
+.research-tip{position:fixed;pointer-events:none;z-index:9999;max-width:380px;background:#151E28;color:#F2F6FA;border:1px solid #56B4E9;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.45;white-space:pre-wrap;box-shadow:0 12px 32px rgba(0,0,0,.6)}
+.ledger-wrap{max-height:680px;overflow:auto;border:1px solid #2A3946;border-radius:10px}
+.ledger-wrap table{width:100%;border-collapse:collapse;font-size:14px}
+.ledger-wrap th,.ledger-wrap td{padding:10px 12px;text-align:left;border-bottom:1px solid #243140;vertical-align:top;color:#E6EDF3}
+.ledger-wrap th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#C5D0DA;background:#0d151d;position:sticky;top:0}
+.ledger-wrap td:nth-child(4),.ledger-wrap td:nth-child(5),.ledger-wrap td:nth-child(6){white-space:nowrap}
+.metric-line{font-size:14px;color:#F2F6FA;font-variant-numeric:tabular-nums}
+@media (max-width:900px){.kpis{grid-template-columns:1fr 1fr}.research-timeline li{grid-template-columns:1fr}.research-charts{grid-template-columns:1fr}.chart-card.is-half{grid-column:1/-1}}
+@media (max-width:700px){.kpis{grid-template-columns:1fr}}
+</style>
+CSS;
 }

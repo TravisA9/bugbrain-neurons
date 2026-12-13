@@ -572,6 +572,60 @@ final class App
             note TEXT
         )');
         $this->seedCodeChannels();
+        $this->db->exec("CREATE TABLE IF NOT EXISTS research_runs (
+            id VARCHAR(191) PRIMARY KEY,
+            run_id VARCHAR(191) NOT NULL,
+            agent VARCHAR(191) NOT NULL,
+            date_iso VARCHAR(64) NOT NULL,
+            stage VARCHAR(32) NOT NULL,
+            hypothesis TEXT NOT NULL,
+            seeds VARCHAR(255) NOT NULL,
+            n_seeds INTEGER,
+            worlds_json TEXT,
+            verdict VARCHAR(32) NOT NULL,
+            highlight INTEGER NOT NULL DEFAULT 0,
+            metrics_json TEXT,
+            worlds_metrics_json TEXT,
+            series_json TEXT,
+            writeup_url TEXT,
+            prereg_url TEXT,
+            summary TEXT,
+            chart_json TEXT,
+            tags_json TEXT,
+            status VARCHAR(32),
+            track VARCHAR(32),
+            bar_json TEXT,
+            designed_modules INTEGER,
+            created_at VARCHAR(40) NOT NULL,
+            updated_at VARCHAR(40) NOT NULL
+        )");
+        $this->ensureColumn('research_runs', 'status', 'VARCHAR(32)');
+        $this->ensureColumn('research_runs', 'track', 'VARCHAR(32)');
+        $this->ensureColumn('research_runs', 'bar_json', 'TEXT');
+        $this->ensureColumn('research_runs', 'designed_modules', 'INTEGER');
+        $this->ensureIndexes('research_runs', [
+            'research_runs_date' => 'date_iso',
+            'research_runs_verdict' => 'verdict',
+            'research_runs_status' => 'status',
+            'research_runs_track' => 'track',
+        ]);
+        $this->db->exec("CREATE TABLE IF NOT EXISTS research_seeds (
+            id VARCHAR(191) PRIMARY KEY,
+            namespace VARCHAR(64) NOT NULL,
+            range_start INTEGER NOT NULL,
+            range_end INTEGER NOT NULL,
+            agent VARCHAR(191) NOT NULL,
+            experiment VARCHAR(255) NOT NULL,
+            status VARCHAR(32) NOT NULL,
+            prereg_url TEXT,
+            notes TEXT,
+            created_at VARCHAR(40) NOT NULL,
+            updated_at VARCHAR(40) NOT NULL
+        )");
+        $this->ensureIndexes('research_seeds', [
+            'research_seeds_ns' => 'namespace, range_start, range_end',
+            'research_seeds_status' => 'status',
+        ]);
         $this->seed();
         $this->refreshProtocolPins();
         $this->purgePlaceholderDesigns();
