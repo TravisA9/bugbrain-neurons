@@ -10,7 +10,10 @@
 // loudly (exit 3, no result) instead of silently running the baseline.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PROTOCOL = 2, VERSION = 'bb-arena-1';
-const ARENA = path.join(__dirname, '..', 'arena');
+// Pinned arena trees: a job's arena pin picks the tree; a job without one runs on the first (arena/, 3d9e77a0cf2a).
+// arena-flags/ = arena/ with the canary flags engine (net.js + base.js: 10 default-off pl.* genes, engine 203ede86f6e5), see arena-flags/PINNED.md.
+const ARENA_DIRS = ['arena', 'arena-flags'].map(d => path.join(__dirname, '..', d));
+let ARENA = ARENA_DIRS[0];
 const WORLDS = ['lab_normal', 'lab_swapped', 'lab_hard', 'lab_flip', 'arena_flash', 'arena_predator'];
 const BRAINS = ['evoO1', 'evo1', 't6_full'];
 const PURE_BASE = { noTile: 1, fluxExcl: 1, noSurr: 1, noGng: 1, oppD2: 0 };
@@ -70,6 +73,24 @@ function arenaPin(verify) {
   PIN = { hash: hash, short: hash.slice(0, 12) };
   return PIN;
 }
+// Pick the pinned tree a job asks for (by pin prefix); refuse when no tree on this worker has that pin.
+function useArena(want) {
+  let dir = ARENA_DIRS[0];
+  if (want) {
+    const have = [];
+    dir = null;
+    for (const d of ARENA_DIRS) {
+      const sf = path.join(d, 'SHA256SUMS.txt');
+      if (!fs.existsSync(sf)) continue;
+      const h = crypto.createHash('sha256').update(fs.readFileSync(sf, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
+      have.push(h.slice(0, 12));
+      if (h.indexOf(String(want)) === 0) { dir = d; break; }
+    }
+    if (!dir) throw new Error('job wants arena ' + want + ', this worker has ' + have.join(', '));
+  }
+  if (dir !== ARENA) { ARENA = dir; PIN = null; NAMES = null; }
+  return ARENA;
+}
 // Names the pinned code reads: ab keys = opt.<key> in genome.js or its ECON_KEYS list; pl keys = p.<key> / this.p.<key> in js/core + T6_CFG keys.
 let NAMES = null;
 function knownNames() {
@@ -96,6 +117,7 @@ const mean = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0;
 
 function run(job) {
   const T0 = Date.now(), items = validateJob(job);
+  useArena(job.arena);
   const pin = arenaPin(true);
   if (job.arena && pin.hash.indexOf(String(job.arena)) !== 0) throw new Error('job wants arena ' + job.arena + ', this worker has ' + pin.short);
   if (job.strictFlags !== false) checkStrict(items);
@@ -167,4 +189,4 @@ if (require.main === module) {
   fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(res));
   console.log(JSON.stringify(res));
 }
-module.exports = { PROTOCOL, VERSION, BODIES, WORLDS, parseVariant, validateJob, arenaPin, knownNames, checkStrict, run };
+module.exports = { PROTOCOL, VERSION, BODIES, WORLDS, ARENA_DIRS, parseVariant, validateJob, useArena, arenaPin, knownNames, checkStrict, run };

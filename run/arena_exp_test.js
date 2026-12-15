@@ -54,6 +54,18 @@ if (process.env.ARENA_PARITY === '1') {
   check(m && m.score === 39 && m.food === 74 && m.poison === 35 && m.late4 === 28 && Math.abs(m.wallStuckPct - 22.9) < 0.05 && Math.abs(m.drive - 870.9) < 0.05 && Math.abs(m.drvProj - 21.94) < 0.005,
     'full off life reproduces Bob\'s TacoBell numbers exactly (score 39, food 74, poison 35, wall 22.9%, drive 870.9)');
 }
+// arena-flags/: the canary flags engine as a second pinned tree, picked by the job's arena pin
+const FLAGS_PIN = '9b23ff284ff1';
+const fl = runOnce(job({ arena: FLAGS_PIN }), 'fl'), fo = runOnce(job({ arena: pin.short }), 'fo'), fd = runOnce(job({}), 'fd');
+check(fl.r.status === 0 && fl.res && fl.res.arena.hash === FLAGS_PIN && fo.res && fo.res.arena.hash === pin.short && fd.res && fd.res.arena.hash === pin.short,
+  'a job picks arena/ or arena-flags/ by its pin (every pinned file checked); no pin = arena/');
+check(fl.res && fo.res && JSON.stringify(fl.res.metrics) === JSON.stringify(fo.res.metrics), 'flags off, arena-flags/ gives exactly the arena/ life');
+const NEW_PL = 'pl.normStr=0.3,pl.normTau=50,pl.rateHomeoSlow=1,pl.rhsTau=500,pl.rhsRate=0.02,pl.d2GateNorm=4,pl.d2Consol=20,pl.avTau=500,pl.avGain=10,pl.avThr=0.1';
+const fn = runOnce(job({ arena: FLAGS_PIN, variant: NEW_PL }), 'fn'), fz = runOnce(job({ arena: pin.short, variant: 'pl.normStr=0.3' }), 'fz');
+check(fn.r.status === 0 && fn.res && fn.res.arena.hash === FLAGS_PIN && fz.r.status === 3 && /unknown plasticity gene pl\.normStr/.test(fz.r.stderr),
+  'the 10 new pl.* genes run on arena-flags/ and are refused on arena/');
+const fz0 = runOnce(job({ arena: FLAGS_PIN, variant: NEW_PL.replace(/=[0-9.]+/g, '=0') }), 'fz0');
+check(fz0.res && fo.res && JSON.stringify(fz0.res.metrics) === JSON.stringify(fo.res.metrics), 'all 10 new genes set to 0 on arena-flags/ give the arena/ life exactly');
 fs.rmSync(out, { recursive: true, force: true });
 console.log(fails ? fails + ' of ' + n + ' checks FAILED' : 'ALL OK (' + n + ' checks)');
 process.exit(fails ? 1 : 0);
