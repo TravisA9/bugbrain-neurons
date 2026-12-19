@@ -12,7 +12,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PROTOCOL = 2, VERSION = 'bb-arena-1';
 // Pinned arena trees: a job's arena pin picks the tree; a job without one runs on the first (arena/, 3d9e77a0cf2a).
 // arena-flags/ = arena/ with the canary flags engine (net.js + base.js: 10 default-off pl.* genes, engine 203ede86f6e5), see arena-flags/PINNED.md.
-const ARENA_DIRS = ['arena', 'arena-flags'].map(d => path.join(__dirname, '..', d));
+const ARENA_DIRS = ['arena', 'arena-flags', 'arena-v2'].map(d => path.join(__dirname, '..', d));
 let ARENA = ARENA_DIRS[0];
 const WORLDS = ['lab_normal', 'lab_swapped', 'lab_hard', 'lab_flip', 'arena_flash', 'arena_predator'];
 const BRAINS = ['evoO1', 'evo1', 't6_full'];
