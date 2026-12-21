@@ -20,6 +20,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { fork } = require('child_process');
 
 const QUICK = process.argv.includes('--quick');
@@ -30,11 +31,12 @@ const V5 = process.argv.includes('--v5');
 const V6 = process.argv.includes('--v6');
 const V7 = process.argv.includes('--v7');
 const V8 = process.argv.includes('--v8');
+const V10 = process.argv.includes('--v10');
 const N_SEEDS = QUICK ? 4 : 16;
-const SEED_BASE = QUICK ? 9069 : (V8 ? 7101 : (V7 ? 7001 : (V6 ? 6901 : (V5 ? 6801 : (V4 ? 6701 : (V3 ? 6501 : (V2 ? 6401 : 6301))))))); // 9069..9072 tuning; 6301..7016 v1..v7; 7101..7116 v8 fresh confirm
+const SEED_BASE = QUICK ? 9069 : (V10 ? 7401 : (V8 ? 7101 : (V7 ? 7001 : (V6 ? 6901 : (V5 ? 6801 : (V4 ? 6701 : (V3 ? 6501 : (V2 ? 6401 : 6301)))))))); // 9069..9072 tuning; 6301..7116 v1..v8; 7401..7416 v10 fresh confirm (Bob@Laptop lane/umsb block)
 const SEEDS = Array.from({ length: N_SEEDS }, (_, i) => SEED_BASE + i);
 const WORKERS = Math.max(1, Math.min(8, +(process.argv.find(a => a.startsWith('--workers=')) || '--workers=4').split('=')[1] || 4));
-const OUT_JSON = path.join(__dirname, QUICK ? 'univ_proof_quick_results.json' : (V8 ? 'univ_proof_v8_results.json' : (V7 ? 'univ_proof_v7_results.json' : (V6 ? 'univ_proof_v6_results.json' : (V5 ? 'univ_proof_v5_results.json' : (V4 ? 'univ_proof_v4_results.json' : (V3 ? 'univ_proof_v3_results.json' : (V2 ? 'univ_proof_v2_results.json' : 'univ_proof_results.json'))))))));
+const OUT_JSON = path.join(__dirname, QUICK ? 'univ_proof_quick_results.json' : (V10 ? 'univ_proof_v10_results.json' : (V8 ? 'univ_proof_v8_results.json' : (V7 ? 'univ_proof_v7_results.json' : (V6 ? 'univ_proof_v6_results.json' : (V5 ? 'univ_proof_v5_results.json' : (V4 ? 'univ_proof_v4_results.json' : (V3 ? 'univ_proof_v3_results.json' : (V2 ? 'univ_proof_v2_results.json' : 'univ_proof_results.json')))))))));
 
 function loadSA() {
   return require(path.join(__dirname, '..', 'js', 'node_load.js'))();
@@ -1084,9 +1086,11 @@ if (process.argv[2] === '--worker') {
       pRow('P6_pre_' + pre + '_shuffle', '  ' + pre + ' shuffle');
     }
 
+    const sha = rel => crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '..', 'js', 'core', rel))).digest('hex');
+    const engineHashes = { base: sha('base.js'), develop: sha('develop.js'), net: sha('net.js') };
     fs.writeFileSync(OUT_JSON, JSON.stringify({
       timestamp: new Date().toISOString(),
-      quick: QUICK, seeds: SEEDS, univRules: SA.UNIV_RULES,
+      quick: QUICK, seeds: SEEDS, engineHashes, univRules: SA.UNIV_RULES,
       physicsGate: gate, summary: sum, rows: results,
     }, null, 2));
     console.log(`\nSaved full proof record to ${OUT_JSON} in ${((Date.now() - t0) / 1000).toFixed(1)}s.`);

@@ -2656,7 +2656,7 @@ class SpikingNet {
   // Called once per tick by the Agent with this tick's reward events
   // (pos = good, e.g. food / correct; neg = bad, e.g. poison / wrong; bump = small pain, e.g. wall contact).
   modulate(food, poison, bump, outcome, position) {
-    if (this.univ) { this.univTick(food, poison, bump, outcome); return; }
+    if (this.univ) { this.univTick(food, poison, bump); return; }
     if (this.sensPrev) {
       const ext = this.ext, prev = this.sensPrev, nIn = this.g.nIn; let diff = 0, mag = 0;
       for (let i = 0; i < nIn; i++) { const x = ext[i]; diff += Math.abs(x - prev[i]); mag += Math.abs(x) + Math.abs(prev[i]); prev[i] = x; }
@@ -3032,11 +3032,8 @@ class SpikingNet {
       s1bConsecLatch: new Uint8Array(stage1B.length),
       s1bVerifiedWM: new Uint8Array(stage1B.length),
       s1bLive: new Uint8Array(stage1B.length),
-      s1bDelayTicks: new Float32Array(stage1B.length),
-      s1bLiveTicks: new Float32Array(stage1B.length),
       s1bDelEv: new Float32Array(stage1B.length),
       s1bLivEv: new Float32Array(stage1B.length),
-      s1bDelHits: new Uint16Array(stage1B.length),
       gFast: new Float32Array(N),
       s2AndCells, nS2, s2CurA, s2CurB, s2EdgeA, s2EdgeB, s2Born, s2Owned, s2PairCnt,
       s2IsTrueWM: new Uint8Array(nS2),
@@ -3076,6 +3073,7 @@ class SpikingNet {
       xi: new Float32Array(Math.max(1, nOut)),
       rng: mulberry32(hSeed),
       Vprev: 0, dFast: 0.1, dSlow: 0.1, rMag: 1.0, rSeen: 0, rFreq: 0.01, arousal: 1, noiseArouse: 1,
+      lastRewTick: -100, s1aPrev: 0, phasicRefract: 0, hadAct: 0, vPeak: 0,
       hardClips: 0, nanCount: 0, updates: 0,
       dE1: 0.55, dE2: Math.exp(-1 / 24), rhoXi: Math.exp(-1 / 7),
     };
@@ -3191,7 +3189,7 @@ class SpikingNet {
     }
   }
 
-  univTick(food, poison, bump, outcome) {
+  univTick(food, poison, bump) {
     const U = this.univ, ur = U.ur, ns = U.ns || 1;
     U.ns = 0;
     const cnt = U.cnt, rSlow = U.rSlow, rMin = U.rMin, rFast = U.rFast, xPre = U.xPre;
@@ -3199,62 +3197,28 @@ class SpikingNet {
     const iface = U.ifaceList, dev = U.devBuf, isS2And = U.isS2And;
 
     // 1. Update local Stage-1B dendritic NMDA plateau states with strict Mg2+ burst gating:
-    //    Sustained high-frequency bursts (hits >= 2/tick over >= 2 ticks, e.g. crisp cues) cross 0.42 plateau threshold;
-    //    brief 1-tick glimpses (0.32 < 0.42) or weak single-spike rays (hits <= 1) decay cleanly -> ZERO visual ghosts on Bug/MultiCue!
+    //    Sustained high-frequency bursts (hits >= 2/tick over >= 2 ticks) cross plateau threshold;
+    //    brief 1-tick glimpses or weak single-spike rays decay cleanly -> zero visual ghosts!
     const s1b = U.stage1B, s1bHit = U.s1bHit, s1bLive = U.s1bLive, nmda = U.nmda, s1bDecay = U.s1bDecay;
-    const s1bDelayTicks = U.s1bDelayTicks, s1bLiveTicks = U.s1bLiveTicks, slowGateDec = Math.exp(-1.0 / 65.0);
+    const slowGateDec = Math.exp(-1.0 / 65.0);
     const s1bPrevH = U.s1bPrevH, s1bConsecLatch = U.s1bConsecLatch, s1bVerifiedWM = U.s1bVerifiedWM;
-    const s1bDelEv = U.s1bDelEv, s1bLivEv = U.s1bLivEv, s1bDelHits = U.s1bDelHits;
-    const hasPrimEv = (food !== 0 || poison !== 0 || !!outcome);
+    const s1bDelEv = U.s1bDelEv, s1bLivEv = U.s1bLivEv;
     let activeTrueDelay = false;
     for (let b = 0; b < s1b.length; b++) {
       const h = s1bHit[b];
       s1bHit[b] = 0;
-      s1bDelayTicks[b] *= 0.998;
-      s1bLiveTicks[b] *= 0.998;
       if (h >= 2) {
         s1bPrevH[b] = Math.min(255, s1bPrevH[b] + 1);
         if (s1bPrevH[b] >= 2) s1bConsecLatch[b] = 1;
         s1bLive[b] = 1;
-        s1bLiveTicks[b] += 1.0;
         nmda[b] += 0.36 * (1.0 - nmda[b]);
       } else {
         s1bPrevH[b] = 0;
         s1bLive[b] = h === 1 ? 1 : 0;
-        if (h === 1) s1bLiveTicks[b] += 1.0;
-        else if (nmda[b] > 0.28 && s1bDecay[b] > slowGateDec) {
-          if (s1bConsecLatch[b]) s1bDelayTicks[b] += 1.0;
-          else s1bDelayTicks[b] *= 0.85;
-        }
         let nm = nmda[b] * s1bDecay[b];
         if (nm < 1e-4) nm = 0;
         nmda[b] = nm;
         if (nm < 0.28) s1bConsecLatch[b] = 0;
-      }
-      // Strictly local PBWM dopamine-reinforced WM verification with divisive lateral competition (O'Reilly & Frank 2006):
-      // Only recruits PFC executive gating when sparse off-stimulus NMDA delays (1..3 cues) reliably predict primary outcomes!
-    }
-    let nDelNow = 0;
-    if (hasPrimEv) {
-      for (let b = 0; b < s1b.length; b++) {
-        if (s1bDecay[b] > slowGateDec && !s1bLive[b] && s1bConsecLatch[b] && nmda[b] > 0.28) nDelNow++;
-      }
-    }
-    const delShare = nDelNow > 0 ? (1.0 / nDelNow) : 0.0;
-    for (let b = 0; b < s1b.length; b++) {
-      if (s1bDecay[b] > slowGateDec) {
-        if (hasPrimEv) {
-          const isDel = (!s1bLive[b] && s1bConsecLatch[b] && nmda[b] > 0.28);
-          const inDel = isDel ? delShare : 0.0;
-          const inLiv = s1bLive[b] ? 1.0 : 0.0;
-          s1bDelEv[b] += 0.08 * (inDel - s1bDelEv[b]);
-          s1bLivEv[b] += 0.08 * (inLiv - s1bLivEv[b]);
-          if (isDel && nDelNow <= 3 && s1bDelHits[b] < 65000) s1bDelHits[b]++;
-        }
-        const dt = s1bDelayTicks[b], lt = s1bLiveTicks[b];
-        const isWM = (dt >= 16.0 && dt / (dt + lt + 1e-4) > 0.72 && s1bDelHits[b] >= 3 && s1bDelEv[b] >= 0.10 && s1bDelEv[b] > 3.0 * s1bLivEv[b]) ? 1 : 0;
-        s1bVerifiedWM[b] = isWM;
-        if (isWM && s1bConsecLatch[b] && nmda[b] > 0.28) activeTrueDelay = true;
       }
     }
     for (let i = 0; i < U.nS2; i++) if (cnt[U.s2AndCells[i]] > 0) U.s2LastSpk[i] = this.tickNo;
@@ -3335,6 +3299,45 @@ class SpikingNet {
     if (V > 5) V = 5; else if (V < -5) V = -5;
     const rawPrimary = food - poison;
     const hasRewNow = (food !== 0 || poison !== 0);
+    // Local cortical Stage-1A population activity (for sensory-offset omitted-reward pause — zero simulator outcome flag!)
+    let s1aAct = 0;
+    const s1AList = U.stage1A;
+    for (let q = 0; q < s1AList.length; q++) s1aAct += xPre[s1AList[q]];
+    if (s1AList.length > 0) s1aAct /= s1AList.length;
+    // Isolated phasic consummatory reward (dt >= 4 ticks, so dense continuous streams like thermotaxis never trigger)
+    // + local cortical sensory-offset transient (when stimulus/GO collapses >58% without reward -> Schultz omitted-reward pause!).
+    if (meanOutFast > 0 && U.phasicRefract === 0) U.hadAct = 1;
+    if (U.phasicRefract === 0 && V > U.vPeak) U.vPeak = V;
+    const isIsolatedRew = hasRewNow && U.rFreq < 0.25 && (this.tickNo - U.lastRewTick) >= 4;
+    const isSensOffset = !hasRewNow && U.rFreq < 0.25 && (this.tickNo - U.lastRewTick) >= 5 && U.phasicRefract === 0 && U.hadAct === 1 && U.vPeak > 0.02 && U.s1aPrev > 0.05 && s1aAct < 0.42 * U.s1aPrev;
+    if (hasRewNow) U.lastRewTick = this.tickNo;
+    U.s1aPrev = s1aAct;
+    const isPhasicDone = isIsolatedRew || isSensOffset;
+
+    // Strictly local PBWM dopamine-reinforced WM verification with divisive lateral competition (O'Reilly & Frank 2006):
+    // Updates on isolated phasic rewards; single smooth EMA (alpha=0.05, thr=0.10 -> naturally requires >=3 sparse hits, zero integer counters!)
+    let nDelNow = 0;
+    if (isIsolatedRew) {
+      for (let b = 0; b < s1b.length; b++) {
+        if (s1bDecay[b] > slowGateDec && !s1bLive[b] && s1bConsecLatch[b] && nmda[b] > 0.28) nDelNow++;
+      }
+    }
+    const delShare = nDelNow > 0 ? (1.0 / nDelNow) : 0.0;
+    for (let b = 0; b < s1b.length; b++) {
+      if (s1bDecay[b] > slowGateDec) {
+        if (isIsolatedRew) {
+          const isDel = (!s1bLive[b] && s1bConsecLatch[b] && nmda[b] > 0.28);
+          const inDel = isDel ? delShare : 0.0;
+          const inLiv = s1bLive[b] ? 1.0 : 0.0;
+          s1bDelEv[b] += 0.05 * (inDel - s1bDelEv[b]);
+          s1bLivEv[b] += 0.05 * (inLiv - s1bLivEv[b]);
+        }
+        const isWM = (s1bDelEv[b] >= 0.10 && s1bDelEv[b] > 2.5 * s1bLivEv[b]) ? 1 : 0;
+        s1bVerifiedWM[b] = isWM;
+        if (isWM && s1bConsecLatch[b] && nmda[b] > 0.28) activeTrueDelay = true;
+      }
+    }
+
     U.rFreq += ((hasRewNow ? 1 : 0) - U.rFreq) / 100;
     if (hasRewNow) {
       let absP = rawPrimary < 0 ? -rawPrimary : rawPrimary;
@@ -3351,24 +3354,27 @@ class SpikingNet {
     const effPain = bump > 0 ? bump * (U.prevBump > 0 ? ur.painGain * 0.45 : ur.painGain) : 0;
     U.prevBump = bump > 0 ? Math.min(40, U.prevBump + 1) : 0;
     const rw = rawPrimary / effScale - effPain;
-    // Unified TD(lambda) error (zero task-class forks!):
-    const delta = outcome ? (rw - V) : (rw + ur.gamma * V - U.Vprev);
+    // Unified Schultz (1997) TD(lambda) error (zero simulator outcome flag!):
+    // Isolated consummatory rewards & cortical sensory-offset omissions discharge pending expectation (rw - Vprev),
+    // followed by a brief 2-tick phasic dopamine refractory period so residual sensory decay never creates fake echoes!
+    const inRefract = !hasRewNow && U.phasicRefract > 0;
+    const delta = isIsolatedRew ? (rw - U.Vprev) : (isSensOffset ? (-U.vPeak) : (inRefract ? 0 : (rw + ur.gamma * V - U.Vprev)));
+    if (U.phasicRefract > 0) U.phasicRefract--;
     this.reward = rw; this.value = V; this.delta = delta; this.lastDelta = delta; this.mod = delta;
     this.tickNo++;
 
-    if (params.plasticity) {
+    if (params.plasticity && !inRefract) {
       const gl = ur.gamma * ur.lambda;
       const isDenseCont = U.rFreq > 0.35;
       U.z0 = U.z0 * gl + 0.15;
       let zNorm = U.z0 * U.z0;
       for (let a = 0; a < nA; a++) {
-        let zv = z[a] * gl + (outcome ? xCrit[a] : xCritPrev[a]);
+        let zv = z[a] * gl + xCritPrev[a];
         if (zv < 1e-7 && zv > -1e-7) zv = 0;
         z[a] = zv;
         zNorm += zv * zv;
       }
-      const hasPrimary = hasRewNow || outcome;
-      const effRpeLr = (hasPrimary && U.rFreq < 0.25) ? ur.rpeLr : (hasPrimary ? ur.rpeLr * 0.22 : (effPain !== 0 ? ur.rpeLr * 0.35 : ur.rpeLr * 0.05));
+      const effRpeLr = isPhasicDone ? ur.rpeLr : (hasRewNow ? ur.rpeLr * 0.22 : (effPain !== 0 ? ur.rpeLr * 0.35 : ur.rpeLr * 0.05));
       const dC = delta > 3 ? 3 : delta < -3 ? -3 : delta;
       const stepC = effRpeLr * dC / (0.015 + zNorm);
       const u0Lim = isDenseCont ? 4.5 : 1.0;
@@ -3381,7 +3387,7 @@ class SpikingNet {
         u[a] = nu;
       }
     }
-    if (outcome) { z.fill(0); U.z0 = 0; U.Vprev = 0; xCritPrev.fill(0); }
+    if (isPhasicDone) { z.fill(0); U.z0 = 0; U.Vprev = 0; U.vPeak = 0; U.phasicRefract = 2; U.hadAct = 0; xCritPrev.fill(0); }
     else { U.Vprev = V; xCritPrev.set(xCrit); }
 
     // LC-NE surprise / reversal arousal + persistent-pain & strictly-local sensory-stasis escape restlessness
@@ -3413,41 +3419,28 @@ class SpikingNet {
     const eF = U.eFast, eS = U.eSlow, w0K = U.w0K, wMaxK = U.wMaxK, wMinK = U.wMinK;
     const d1 = U.dE1, d2 = U.dE2, recStart = U.recStart, recQ = U.recQ;
 
-    const accumElig = () => {
-      if (meanOutFast <= 0 && !outcome) return; // Do NOT accumulate motor-eligibility noise when all outputs are silent!
-      const pf = U.pfcFrac, inhKeep = 1.0 - 0.86 * pf, isTWM = U.isTrueWMCell;
-      for (let r = 0; r < iface.length; r++) {
-        const dj = dev[r];
-        if (dj > -1e-4 && dj < 1e-4) continue;
-        for (let idx = recStart[r], end = recStart[r + 1]; idx < end; idx++) {
-          const q = recQ[idx], pre = pres[pl[q]], xp = xPre[pre];
-          if (xp > 0.005) {
-            const gate = (pf > 0.01 && !isTWM[pre]) ? inhKeep : 1.0;
-            const inc = xp * dj * gate;
-            eF[q] += inc;
-            eS[q] += inc;
-          }
-        }
-      }
-    };
-    if (outcome) accumElig();
+    // Decay prior causal eligibility traces (action a_{t-1} caused state s_t & reward r_t; current action a_t is recorded AFTER update!)
+    for (let q = 0; q < nPl; q++) {
+      let ef = eF[q], es = eS[q];
+      if (ef !== 0) { ef *= d1; if (ef > -1e-7 && ef < 1e-7) ef = 0; eF[q] = ef; }
+      if (es !== 0) { es *= d2; if (es > -1e-7 && es < 1e-7) es = 0; eS[q] = es; }
+    }
 
     let dwTot = 0;
-    const hasPrimaryNow = hasRewNow || outcome;
+    const hasPrimaryNow = hasRewNow || isSensOffset;
     const pEv = U.pEv;
-    if (hasPrimaryNow && (U.rFreq < 0.25 || (this.tickNo % 8 === 0))) {
+    if (hasRewNow && (U.rFreq < 0.25 || (this.tickNo % 8 === 0))) {
       for (let a = 0; a < nA; a++) {
         const i = assoc[a], actEv = xPre[i] > 0.025 ? 1.0 : 0.0;
         pEv[i] += 0.18 * (actEv - pEv[i]);
       }
     }
     const useSlowTrace = hasPrimaryNow && U.rFreq < 0.25;
-    const wSlow = useSlowTrace ? 0.42 : 0.0;
-    const wFast = useSlowTrace ? 0.58 : 1.0;
+    const wSlow = isSensOffset ? 0.70 : (useSlowTrace ? 0.42 : 0.0);
+    const wFast = 1.0 - wSlow;
     const doLearn = params.plasticity && absD > 1e-5;
     const dClamped = delta > 2.5 ? 2.5 : delta < -2.5 ? -2.5 : delta;
-    // Unified local causal learning gain: full (1.0) on primary rewards/outcomes; quiet (0.10) when all motors are silent;
-    // calm (0.55 -> 0.165) during active WM-delay executive gating while preserving crisp TD bootstrapping on continuous foraging!
+    // Unified local causal learning gain: full (1.0) on primary rewards & cortical sensory-offset omissions; quiet (0.10) during silent delays!
     const epGain = hasPrimaryNow ? 1.0 : (meanOutFast <= 0 ? 0.10 : (0.55 * (1.0 - 0.70 * U.pfcFrac)));
     const dmBase = doLearn ? dClamped * ur.lr * U.arousal * epGain : 0;
     const gMean = U.gMean, gAbs = U.gAbs;
@@ -3475,10 +3468,7 @@ class SpikingNet {
         let eAbsSum = 0;
         for (let idx = s0; idx < s1; idx++) {
           const q = recQ[idx];
-          let ef = eF[q], es = eS[q];
-          if (ef !== 0) { ef *= d1; if (ef > -1e-7 && ef < 1e-7) ef = 0; eF[q] = ef; }
-          if (es !== 0) { es *= d2; if (es > -1e-7 && es < 1e-7) es = 0; eS[q] = es; }
-          const e = wFast * ef + wSlow * es;
+          const e = wFast * eF[q] + wSlow * eS[q];
           if (e !== 0) {
             const pre = pres[pl[q]], pe = effPEv(pre);
             const infoG = pe > 0.78 ? Math.max(0.01, (1.0 - pe) / 0.22) : 1.0;
@@ -3486,9 +3476,9 @@ class SpikingNet {
           }
         }
         if (eAbsSum <= 1e-7) continue;
-        // Exact active-fan-in normalization during PFC executive mode (gentle blend prevents both overdrive & underdrive across N=128..512!)
+        // Scale-invariant active-fan-in normalization during PFC executive mode:
         const pf = U.pfcFrac;
-        const effKIn = pf > 0.01 ? ((1.0 - 0.70 * pf) * kInR + 0.70 * pf * Math.max(4, U.pfcWmCount)) : kInR;
+        const effKIn = pf > 0.01 ? ((1.0 - 0.70 * pf) * kInR + 0.70 * pf * Math.max(kInR * 0.08, U.pfcWmCount)) : kInR;
         const eMean = eAbsSum / Math.max(1, effKIn);
         const dm = dmBase / (0.10 + 1.8 * eMean);
         for (let idx = s0; idx < s1; idx++) {
@@ -3544,24 +3534,29 @@ class SpikingNet {
           U.updates++;
         }
       }
-    } else {
-      for (let q = 0; q < nPl; q++) {
-        let ef = eF[q], es = eS[q];
-        if (ef !== 0) { ef *= d1; if (ef > -1e-7 && ef < 1e-7) ef = 0; eF[q] = ef; }
-        if (es !== 0) { es *= d2; if (es > -1e-7 && es < 1e-7) es = 0; eS[q] = es; }
-      }
     }
     this.dwSum = dwTot;
 
-    if (outcome) {
-      // Clean episodic trial boundary: clear eligibility, dendritic NMDA memory & PFC executive gate so trials never bleed
+    // Phasic consummatory/omission discharge vs causal action eligibility accumulation for next tick (zero outcome flag!):
+    if (isPhasicDone) {
       for (let q = 0; q < nPl; q++) { eF[q] = 0; eS[q] = 0; }
-      for (let b = 0; b < s1b.length; b++) { nmda[b] *= 0.1; s1bConsecLatch[b] = 0; s1bPrevH[b] = 0; }
-    } else {
-      accumElig();
-      // Phasic reward/punishment in sparse continuous worlds (e.g. eating food/poison in Bug) clears stale NMDA ghosts!
-      if (hasRewNow && U.rFreq < 0.20) {
-        for (let b = 0; b < s1b.length; b++) nmda[b] *= 0.25;
+      if (isIsolatedRew) {
+        for (let b = 0; b < s1b.length; b++) { nmda[b] *= 0.15; s1bConsecLatch[b] = 0; s1bPrevH[b] = 0; }
+      }
+    } else if (meanOutFast > 0) {
+      const pf = U.pfcFrac, inhKeep = 1.0 - 0.86 * pf, isTWM = U.isTrueWMCell;
+      for (let r = 0; r < iface.length; r++) {
+        const dj = dev[r];
+        if (dj > -1e-4 && dj < 1e-4) continue;
+        for (let idx = recStart[r], end = recStart[r + 1]; idx < end; idx++) {
+          const q = recQ[idx], pre = pres[pl[q]], xp = xPre[pre];
+          if (xp > 0.005) {
+            const gate = (pf > 0.01 && !isTWM[pre]) ? inhKeep : 1.0;
+            const inc = xp * dj * gate;
+            eF[q] += inc;
+            eS[q] += inc;
+          }
+        }
       }
     }
 
@@ -3681,14 +3676,15 @@ class SpikingNet {
       }
     }
 
-    // 5c. Update Miller-Cohen Prefrontal Executive Gate (smooth progressive ramp driven purely by local activeTrueDelay, zero seenOutcome!)
-    if (!outcome && activeTrueDelay && U.nS2 > 0) {
+    // 5c. Update Miller-Cohen Prefrontal Executive Gate (scale-invariant fraction of Stage-2 pool, zero outcome flag!)
+    if (activeTrueDelay && U.nS2 > 0) {
       let wmRec = 0;
       for (let i = 0; i < U.nS2; i++) if (U.s2IsTrueWM[i]) wmRec++;
       U.pfcWmCount = wmRec;
-      const pf = clamp((wmRec - 6) / Math.max(8, U.nS2 * 0.35), 0, 1);
+      const wmFrac = wmRec / Math.max(1, U.nS2);
+      const pf = clamp((wmFrac - 0.12) / 0.36, 0, 1);
       U.pfcFrac = pf;
-      if (pf > 0.01 && wmRec >= 6) {
+      if (pf > 0.01) {
         const totEff = U.stage1A.length + U.stage1B.length + 0.65 * U.nS2;
         const wmEff = wmRec * 0.65;
         U.pfcWmBoost = pf * clamp(0.84 * (totEff / Math.max(1, wmEff)) - 1.0, 0.0, 3.0);

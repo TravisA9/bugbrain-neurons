@@ -960,10 +960,23 @@ if (fs.existsSync(V8)) { const O = require(V8)(), N8 = load(); let n = 0;
     if (nMem.univ.s1bSens[b] === 1 && nMem.univ.nmda[b] > maxNm1) maxNm1 = nMem.univ.nmda[b];
   }
   assert.ok(maxNm0 > 0.5 && maxNm1 < 0.05, `UMSB v2 NMDA holds cued sensor across 15-tick delay (c0=${maxNm0.toFixed(2)}, c1=${maxNm1.toFixed(2)})`);
-  nMem.modulate(1, 0, 0, true);
+  nMem.modulate(1, 0, 0, false);
   let maxAfter = 0;
   for (let b = 0; b < nMem.univ.stage1B.length; b++) if (nMem.univ.nmda[b] > maxAfter) maxAfter = nMem.univ.nmda[b];
-  assert.ok(maxAfter < 0.15, `UMSB v3 NMDA cleanly resets on episodic outcome (after=${maxAfter.toFixed(2)})`);
-  console.log(`Universal modular rules v3 (off=bit-identical, coord-invariant W, Q=${bU1.univMeta.modularityQ}, NMDA delay+reset, active unit checks): ok`);
+  assert.ok(maxAfter < 0.15, `UMSB v10 NMDA cleanly resets on isolated primary reward without outcome flag (after=${maxAfter.toFixed(2)})`);
+  // UMSB v10 outcome-invariance check: univTick must be 100% bit-identical for outcome=true vs outcome=false!
+  const nOutF = new S.SpikingNet(bTiny), nOutT = new S.SpikingNet(bTiny);
+  for (let t = 0; t < 24; t++) {
+    nOutF.ext.fill(0); nOutT.ext.fill(0);
+    if (t % 6 < 3) { nOutF.ext[0] = 10; nOutT.ext[0] = 10; }
+    nOutF.ext[bTiny.nIn + bTiny.nHid] = 3; nOutT.ext[bTiny.nIn + bTiny.nHid] = 3;
+    for (let s = 0; s < 4; s++) { nOutF.step(); nOutT.step(); }
+    const f = t === 11 ? 1 : 0, p = t === 23 ? 1 : 0;
+    nOutF.modulate(f, p, 0, false);
+    nOutT.modulate(f, p, 0, t % 6 === 5);
+  }
+  assert.deepStrictEqual(nOutF.ws, nOutT.ws, 'UMSB v10 univTick ws is 100% invariant to simulator outcome flag');
+  assert.deepStrictEqual(nOutF.v, nOutT.v, 'UMSB v10 univTick v is 100% invariant to simulator outcome flag');
+  console.log(`Universal modular rules v10 (off=bit-identical, coord-invariant W, Q=${bU1.univMeta.modularityQ}, outcome-invariant, NMDA delay+reset, active unit checks): ok`);
 }
 console.log('ALL OK');
