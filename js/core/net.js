@@ -107,19 +107,46 @@ class SpikingNet {
         for (let k = 0; k < this.posts.length; k++) { const j = this.posts[k]; if (g.mix[j] && this.ws[k] > 0) { const q = f[this.pres[k]]++; P[q] = j; D[q] = this.p.mixInh * params.mixInhLocal / fi[j]; } }
         this.mlS = cnt; this.mlP = P; this.mlD = D; }
     if (g.mix && (this.p.mixLr > 0 || this.p.mixHomeo > 0)) this.initMixLearn();
-    if (this.p.rpe > 0) this.initCritic();
+    if (this.p.glia > 0 && !(opts && opts.noNeed)) this.initGlia();
+    if ((this.p.attnWta > 0 || this.p.achSwitch > 0) && this.glia && !(opts && opts.noNeed)) this.initAttnWta();   // Run 43/49/52: opt-in threat-safe attention & phasic ACh switch (0=off, bit-identical)
+    if (this.p.rpe > 0 && !this.glia) this.initCritic();
     if (this.p.actNoise > 0 || this.p.actFb > 0 || this.p.outInh > 0) this.initActNoise();
     if (this.p.rcvHomeo > 0) { if (!this.thr) this.thr = Float32Array.from(g.thresh); const r = new Uint8Array(N); for (const k of this.plastic) if (this.w0[k] > 0) r[this.posts[k]] = 1;
       const L = []; for (let i = 0; i < N; i++) if (r[i]) L.push(i); this.rhList = Int32Array.from(L); }
-    if ((this.p.thrAdd !== 0 || this.p.hidHomeo > 0 || this.p.regInh > 0) && !(opts && opts.noNeed)) this.initSparse();
-    if (params.denseCeil > 0 && !(opts && opts.noNeed)) this.initDense();   // R120 dense-cell ceiling (off by default)   // R67 sparser-activity genes (off by default)
+    if (this.p.outHomeo > 0 && !(opts && opts.noNeed)) this.outBias = new Float32Array(g.nOut);
+    if ((this.p.topoShare > 0 || this.p.topoConv > 0) && !(opts && opts.noNeed)) this.initTopoShare();
+    if ((this.p.oppD2 > 0 || this.p.oppGo > 0) && !(opts && opts.noNeed)) this.initOppD2();
+    if ((this.p.thrAdd !== 0 || this.p.hidHomeo > 0 || this.p.regInh > 0) && !(opts && opts.noNeed)) this.initSparse();   // R67 sparser-activity genes (off by default)
+    if (params.denseCeil > 0 && !(opts && opts.noNeed)) this.initDense();   // R120 dense-cell ceiling (off by default)
+    if ((this.p.myelinDelay > 0 || g.delay) && !(opts && opts.noNeed)) this.initMyelinDelay();
     if (NG) this.initNeed();
     this.initFast();
     if (params.fastEngine && !globalThis.__bbSlow && !(opts && opts.noNeed)) this.initFastE();   // R66 event-driven engine (selectable; see initFastE)
     if (this.p.stageF0 > 0 && this.p.stageF0 < 1 && g.nHid > 0 && !(opts && opts.noNeed)) this.initStage();   // (not in the juvenile phase of development)
+    if (this.p.devStretch > 0 && g.nHid > 0 && !(opts && opts.noNeed)) this.initDevStretch();   // Run 40: opt-in task-agnostic developmental resolution stretching (0=off, bit-identical)
+    if (this.p.progLearn > 0 && !(opts && opts.noNeed)) this.initProgLearn();   // Bob: opt-in general "not making progress" modulatory learning channel (0=off, bit-identical)
     if (params.granDemand > 0 && g.granDemand) this.initGranDemand();   // R102: off unless the brain was grown with P.granDemand (no random claws)
     if ((params.granUtility > 0 || (g.grownFrom && g.grownFrom.gran && g.grownFrom.gran.utility > 0)) && g.granSrc && !this.gd) this.initGranUtility();
     if (g.chunkGates && g.chunkGates.length) this.initChunkGates();
+    if (this.p.univLearn > 0 && !(opts && opts.noNeed)) this.initUniv();   // opt-in compact local universal learning & self-regulation (0=off, bit-identical)
+  }
+  // Opt-in pl.myelinDelay > 0 (or g.delay): true multi-substep axonal conduction delays + oligodendrocyte coincidence-delay plasticity (0 = off, bit-identical)
+  initMyelinDelay() {
+    const g = this.g, N = this.N, E = this.ws.length, pos = g.pos, maxD = 15;
+    const dF = new Float32Array(E).fill(1), dInt = new Uint8Array(E).fill(1);
+    const gD = g.delay;
+    for (let k = 0; k < E; k++) {
+      let d = 1;
+      if (gD) {
+        const v = gD[this.pres[k] * g.N + this.posts[k]];
+        if (v > 0) d = clamp(v, 1, maxD);
+      } else if (this.isPlastic[k] && pos && pos[this.pres[k]] && pos[this.posts[k]]) {
+        const p1 = pos[this.pres[k]], p2 = pos[this.posts[k]];
+        d = clamp(Math.round(1 + 3.0 * Math.hypot(p2[0] - p1[0], p2[1] - p1[1])), 1, maxD);
+      }
+      dF[k] = d; dInt[k] = Math.round(d);
+    }
+    this.mDel = { dF, dInt, buf: new Float32Array(16 * N), slot: 0, sub: 0, maxD, lastSpk: new Int32Array(N).fill(-999) };
   }
   // R65 (I82) staged maturation (see PL_DEFAULTS stageF0): immature hidden cells are silenced (threshold 1e9, synapses at weight 0, grown
   // weights kept in w0) and mature in birth order, one wave every stageTicks ticks
@@ -145,6 +172,246 @@ class SpikingNet {
       for (let a = st.inS[i], b = st.inS[i + 1]; a < b; a++) { const k = st.inK[a], j = this.pres[k]; if (mat[j]) { ws[k] = w0[k]; dirty[j] = 1; } } }
     st.done = e; st.log.push([this.tickNo, e]);
     if (this.teachTr && this.p.preNorm > 0) for (let i = 0; i < this.N; i++) if (dirty[i]) this.normPre(i);
+  }
+  // Run 40: Opt-in task-agnostic developmental Resolution Stretching (pl.devStretch = Stage-1 duration T1 in ticks; 0 = off, bit-identical)
+  // Automatically discovers cortical depth & unimodal vs conjunctive hierarchy via pure BFS on g.W:
+  //   - Shallowest plastic layer (minPlastDepth) stays awake from tick 0 (with Stage-1 coarse astrocyte Val pooling over [0, 1.33*T1])
+  //   - Stage 3 (tick 2*T1): unimodal depth+1 cells (1 parent in shallower layer + local interneurons) wake via radial-glia scaffolding (0.5*Val, 0.22*ws, cap=0.14*preNorm)
+  //   - Stage 4 (tick 3.33*T1): conjunctive depth+1 cells (>=2 parents) & depth+2+ cells wake via radial-glia scaffolding (0.25*Val, 0.18*ws, cap=0.09*preNorm)
+  initDevStretch() {
+    const g = this.g, N = this.N, h0 = g.nIn, h1 = g.nIn + g.nHid, p = this.p;
+    const T1 = Math.max(10, Math.round(p.devStretch));
+    const depth = new Int16Array(N).fill(99);
+    const q = [];
+    for (let i = 0; i < h0; i++) { depth[i] = 0; q.push(i); }
+    const start = this.start, posts = this.posts, isP = this.isPlastic, w0 = this.w0;
+    for (let head = 0; head < q.length; head++) {
+      const u = q[head], du = depth[u];
+      for (let k = start[u], e = start[u + 1]; k < e; k++) {
+        if (isP[k] || w0[k] <= 0) continue;
+        const v = posts[k];
+        if (v >= h0 && v < h1 && depth[v] > du + 1) { depth[v] = du + 1; q.push(v); }
+      }
+    }
+    const isPlastPre = new Uint8Array(N), isPlastPost = new Uint8Array(N);
+    for (let k = 0; k < this.ws.length; k++) if (isP[k]) { isPlastPre[this.pres[k]] = 1; isPlastPost[posts[k]] = 1; }
+    let minPD = 99;
+    for (let i = h0; i < h1; i++) if (isPlastPre[i] && depth[i] < minPD) minPD = depth[i];
+    if (minPD >= 99) return; // no reachable plastic pathway to stretch
+
+    // Collect non-plastic excitatory parents from shallower depth for every deeper hidden cell (single pass over all edges!)
+    const parsOf = Array.from({ length: N }, () => []);
+    for (let k = 0; k < this.ws.length; k++) {
+      if (isP[k] || w0[k] <= 0) continue;
+      const pr = this.pres[k], po = posts[k];
+      if (pr !== po && depth[pr] === minPD) parsOf[po].push(pr);
+    }
+    const parents = new Map(), s3All = [], s3Pre = [], s4All = [], s4Pre = [];
+    const s3Set = new Uint8Array(N), s4Set = new Uint8Array(N);
+    for (let i = h0; i < h1; i++) {
+      if (isPlastPost[i] && !isPlastPre[i]) continue; // never silence L3 motor/readout receivers!
+      if (depth[i] <= minPD || depth[i] >= 99) continue;
+      const pars = parsOf[i];
+      if (pars.length > 0) parents.set(i, pars);
+      if (depth[i] === minPD + 1 && pars.length <= 1) {
+        s3All.push(i); s3Set[i] = 1; if (isPlastPre[i]) s3Pre.push(i);
+      } else {
+        s4All.push(i); s4Set[i] = 1; if (isPlastPre[i]) s4Pre.push(i);
+      }
+    }
+    // Pull any non-plastic local interneurons driven strictly by Stage-3 cells (e.g. L2a fatigue brake) into Stage 3
+    const s3In = new Uint8Array(N), othIn = new Uint8Array(N);
+    for (let k = 0; k < this.ws.length; k++) {
+      if (w0[k] <= 0) continue;
+      const pr = this.pres[k], po = posts[k];
+      if (pr === po) continue;
+      if (s3Set[pr]) s3In[po] = 1; else othIn[po] = 1;
+    }
+    for (let i = h0; i < h1; i++) {
+      if (!s4Set[i] || isPlastPre[i]) continue;
+      if (s3In[i] && !othIn[i]) {
+        s4Set[i] = 0; s3Set[i] = 1; s3All.push(i);
+        const pos4 = s4All.indexOf(i); if (pos4 >= 0) s4All.splice(pos4, 1);
+      }
+    }
+
+    // Coarse 3-zone astrocyte tile groups in Stage-1 laminae (L1 only)
+    const coarseGlia = [];
+    const gl = this.glia;
+    if (gl) {
+      const gm = new Map();
+      for (let a = 0; a < gl.nS; a++) {
+        const cs = gl.sCells[a]; if (!cs.length || s3Set[cs[0]] || s4Set[cs[0]]) continue;
+        const z = gl.sX[a] < -0.30 ? 0 : gl.sX[a] > 0.30 ? 2 : 1, key = gl.sLam[a] * 4 + z;
+        if (!gm.has(key)) gm.set(key, []); gm.get(key).push(a);
+      }
+      for (const arr of gm.values()) if (arr.length > 1) coarseGlia.push(Int32Array.from(arr));
+    }
+
+    if (!this.thr) this.thr = Float32Array.from(g.thresh);
+    const thr0 = Float32Array.from(this.thr);
+    const pn = p.preNorm > 0 ? p.preNorm : 56;
+    const ds = this.dStr = {
+      T1, wake3: Math.round(2.0 * T1), wake4: Math.round(3.333 * T1),
+      tick: 0, s3Awake: false, s4Awake: false,
+      s3All: Int32Array.from(s3All), s3Pre: Int32Array.from(s3Pre),
+      s4All: Int32Array.from(s4All), s4Pre: Int32Array.from(s4Pre),
+      s3Cap: Math.max(4.0, 0.1428 * pn), s4Cap: Math.max(3.0, 0.0893 * pn),
+      parents, coarseGlia, thr0,
+    };
+    // Silence dormant Stage-3 & Stage-4 cells at tick 0
+    for (let i = 0; i < ds.s3All.length; i++) { const id = ds.s3All[i]; this.thr[id] = 1e9; this.v[id] = V_REST; }
+    for (let i = 0; i < ds.s4All.length; i++) { const id = ds.s4All[i]; this.thr[id] = 1e9; this.v[id] = V_REST; }
+    for (let i = 0; i < ds.s3Pre.length; i++) { const id = ds.s3Pre[i]; for (let k = start[id], e = start[id + 1]; k < e; k++) if (isP[k]) this.ws[k] = 0; }
+    for (let i = 0; i < ds.s4Pre.length; i++) { const id = ds.s4Pre[i]; for (let k = start[id], e = start[id + 1]; k < e; k++) if (isP[k]) this.ws[k] = 0; }
+  }
+  devStretchCap(nodes, cap) {
+    const ws = this.ws, st = this.start, isP = this.isPlastic;
+    for (let i = 0; i < nodes.length; i++) {
+      const id = nodes[i]; let sum = 0;
+      for (let k = st[id], e = st[id + 1]; k < e; k++) if (isP[k] && ws[k] > 0) sum += ws[k];
+      if (sum > cap) { const sc = cap / sum; for (let k = st[id], e = st[id + 1]; k < e; k++) if (isP[k] && ws[k] > 0) ws[k] *= sc; }
+    }
+  }
+  devStretchWake(allNodes, preNodes, cap, valScale, wScale) {
+    const ds = this.dStr, gl = this.glia, st = this.start, posts = this.posts, isP = this.isPlastic, ws = this.ws;
+    for (let i = 0; i < allNodes.length; i++) { const id = allNodes[i]; this.thr[id] = ds.thr0[id]; this.v[id] = V_REST; }
+    if (gl) {
+      const c2t = gl.cellStateTile;
+      for (let i = 0; i < preNodes.length; i++) {
+        const id = preNodes[i], pars = ds.parents.get(id), t2 = c2t[id];
+        if (!pars || !pars.length || t2 < 0) continue;
+        let sV = 0, nV = 0;
+        for (let j = 0; j < pars.length; j++) { const t1 = c2t[pars[j]]; if (t1 >= 0) { sV += gl.Val[t1]; nV++; } }
+        if (nV > 0) gl.Val[t2] = valScale * (sV / nV);
+      }
+    }
+    for (let i = 0; i < preNodes.length; i++) {
+      const id = preNodes[i], pars = ds.parents.get(id);
+      let pMap = null;
+      if (pars && pars.length) {
+        pMap = new Map(); const inv = 1 / pars.length;
+        for (let j = 0; j < pars.length; j++) {
+          const pId = pars[j];
+          for (let k = st[pId], e = st[pId + 1]; k < e; k++) if (isP[k]) pMap.set(posts[k], (pMap.get(posts[k]) || 0) + inv * ws[k]);
+        }
+      }
+      for (let k = st[id], e = st[id + 1]; k < e; k++) {
+        if (!isP[k]) continue;
+        const pw = pMap ? pMap.get(posts[k]) : undefined;
+        ws[k] = pw !== undefined ? Math.max(0.04, wScale * pw) : 0.35;
+        this.w0[k] = ws[k];
+      }
+    }
+    this.devStretchCap(preNodes, cap);
+  }
+  devStretchStep() {
+    const ds = this.dStr, t = ds.tick++;
+    if (!ds.s3Awake && t >= ds.wake3 && ds.s3All.length) { ds.s3Awake = true; this.devStretchWake(ds.s3All, ds.s3Pre, ds.s3Cap, 0.50, 0.22); }
+    if (!ds.s4Awake && t >= ds.wake4 && ds.s4All.length) { ds.s4Awake = true; this.devStretchWake(ds.s4All, ds.s4Pre, ds.s4Cap, 0.25, 0.18); }
+    if (ds.s3Awake && ds.s3Pre.length) this.devStretchCap(ds.s3Pre, ds.s3Cap);
+    if (ds.s4Awake && ds.s4Pre.length) this.devStretchCap(ds.s4Pre, ds.s4Cap);
+    const gl = this.glia, T1 = ds.T1, taper = Math.max(1, Math.round(T1 / 3));
+    if (gl && t < T1 + taper && ds.coarseGlia.length) {
+      // Only pool across spatial zones when astrocyte tiles are topographic (or gliaCorr is off)
+      if (!gl.corr || gl.meanGate > 0.15) {
+        const cP = t < T1 ? 0.85 : 0.85 * (1 - (t - T1) / taper), Val = gl.Val;
+        for (let gi = 0; gi < ds.coarseGlia.length; gi++) {
+          const g = ds.coarseGlia[gi], n = g.length;
+          let s = 0; for (let i = 0; i < n; i++) s += Val[g[i]];
+          const mean = s / n;
+          for (let i = 0; i < n; i++) Val[g[i]] = (1 - cP) * Val[g[i]] + cP * mean;
+        }
+      }
+    }
+  }
+  // Run 43 / Run 49 / Run 52: Opt-in Threat-Preserving Divisive Attention (`pl.attnWta > 0`) & Hasselmo Phasic ACh Switch (`pl.achSwitch > 0`; 0 = off, bit-identical)
+  initAttnWta() {
+    const gl = this.glia, nS = gl.nS, sLam = gl.sLam;
+    const lm = new Map();
+    for (let a = 0; a < nS; a++) { const L = sLam[a]; if (!lm.has(L)) lm.set(L, []); lm.get(L).push(a); }
+    const groups = [...lm.values()].map(arr => Int32Array.from(arr));
+    const tileGrp = new Int32Array(nS);
+    groups.forEach((g, gi) => { for (let i = 0; i < g.length; i++) tileGrp[g[i]] = gi; });
+    this.attnCell = new Float32Array(this.N).fill(1);
+    let ach = null;
+    if (this.p.achSwitch > 0) {
+      // Task-agnostic graph discovery of feedforward sensory L1 vs slow-leak working-memory interneurons (e.g. L2a):
+      const nIn = this.g.nIn, nHid = this.g.nHid, o0 = nIn + nHid, W = this.g.W, lk = this.g.leak, N = this.N;
+      const isDirectIn = new Uint8Array(N);
+      if (W) for (let u = 0; u < nIn; u++) for (let v = nIn; v < o0; v++) if (W[u * N + v] > 0) isDirectIn[v] = 1;
+      const plastPre = new Uint8Array(N);
+      for (let p = 0; p < this.plastic.length; p++) plastPre[this.pres[this.plastic[p]]] = 1;
+      const l1 = [], mem = [];
+      for (let i = nIn; i < o0; i++) {
+        if (!plastPre[i]) continue;
+        if (isDirectIn[i]) l1.push(i);
+        else if (lk && lk[i] > 0.96) mem.push(i);
+      }
+      ach = { l1: Int32Array.from(l1), mem: Int32Array.from(mem), tone: 0.5 };
+    }
+    this.attnSt = { groups, tileGrp, lamMaxV: new Float32Array(groups.length), sal: new Float32Array(nS), tileG: new Float32Array(nS).fill(1), ach };
+  }
+  attnWtaStep() {
+    const gl = this.glia, st = this.attnSt, aC = this.attnCell; if (!gl || !st) return;
+    const nS = gl.nS, Val = gl.Val, x = gl.x, xp = gl.xPrev, grps = st.groups, lamMaxV = st.lamMaxV, tG = st.tileG, tGrp = st.tileGrp;
+    for (let gi = 0; gi < grps.length; gi++) {
+      const g = grps[gi]; let mv = 0;
+      for (let i = 0; i < g.length; i++) { const av = Math.abs(Val[g[i]]); if (av > mv) mv = av; }
+      lamMaxV[gi] = mv;
+    }
+    if (this.p.attnWta > 0) {
+      const k = Math.min(2, Math.max(0, this.p.attnWta));
+      let sumPos = 0, anyThreat = false;
+      for (let a = 0; a < nS; a++) {
+        if (lamMaxV[tGrp[a]] <= 0.05) continue;
+        const act = x[a] > xp[a] ? x[a] : xp[a];
+        if (act <= 0.01) continue;
+        if (Val[a] < -0.04) anyThreat = true;
+        else sumPos += act;
+      }
+      const s0 = 0.70 / Math.max(0.5, k);
+      const posScale = sumPos > s0 ? Math.max(0.30, s0 / sumPos) : 1.0;
+      const threatBoost = 1.0 + 0.10 * k;
+      for (let a = 0; a < nS; a++) {
+        let g = 1.0;
+        if (lamMaxV[tGrp[a]] > 0.05) {
+          if (Val[a] < -0.04) g = threatBoost;
+          else g = anyThreat ? Math.min(posScale, 0.65) : posScale;
+        }
+        tG[a] = g;
+        const cs = gl.sCells[a];
+        for (let i = 0; i < cs.length; i++) aC[cs[i]] = g;
+      }
+    } else {
+      aC.fill(1);
+    }
+    // Run 52: Opt-in Hasselmo Phasic ACh Switch (high ACh during live L1 -> boost L1 1.12x, damp memory 0.42x; low ACh in dark -> disinhibit memory 1.35x!)
+    const ach = st.ach;
+    if (this.p.achSwitch > 0 && ach && ach.mem.length) {
+      const tr = this.fastE ? this.trS : this.trace;
+      const trScale = (1 - (this.dtF ? this.td : 0.9)) * (this.fastE ? this.trG : 1);
+      const cst = gl.cellStateTile;
+      let anyValLam = false;
+      for (let gi = 0; gi < lamMaxV.length; gi++) if (lamMaxV[gi] > 0.05) { anyValLam = true; break; }
+      let l1Act = 0;
+      for (let i = 0; i < ach.l1.length; i++) {
+        const id = ach.l1[i], ti = cst[id];
+        if (anyValLam && ti >= 0 && lamMaxV[tGrp[ti]] <= 0.05) continue; // spare Val~0 dorsal wall laminae
+        l1Act += tr[id] * trScale;
+      }
+      const rawAch = Math.min(1, l1Act / 0.35);
+      ach.tone = 0.65 * ach.tone + 0.35 * rawAch;
+      const s = Math.min(1.5, Math.max(0, this.p.achSwitch));
+      const gL1 = 1 + s * (-0.05 + 0.17 * ach.tone);
+      const gMem = 1 + s * (0.35 - 0.93 * ach.tone);
+      for (let i = 0; i < ach.l1.length; i++) {
+        const id = ach.l1[i], ti = cst[id];
+        if (anyValLam && ti >= 0 && lamMaxV[tGrp[ti]] <= 0.05) continue;
+        aC[id] *= gL1;
+      }
+      for (let i = 0; i < ach.mem.length; i++) aC[ach.mem[i]] *= gMem;
+    }
   }
   /* R65 ENGINE SPEED (bit-identical; globalThis.__bbSlow = true before building a net restores the old loops, for A/B checks):
    *  - teacher pass only over the cells an input neuron contacts (the only cells whose teacher drive can be non-zero: every other cell's
@@ -177,7 +444,7 @@ class SpikingNet {
    *    a quiet cell's trace decays in closed form (x 0.7^n) when its next drive arrives.
    * Juvenile development nets, need-growth, pruning and learned mixing (mixLr) keep the exact engine. */
   initFastE() {
-    if (this.ng || this.use || (this.mxStart && this.p.mixLr > 0) || (this.teachTr && !(this.p.teachThr > 0))) return;
+    if (this.ng || this.use || this.mDel || this.attnCell || (this.mxStart && this.p.mixLr > 0) || (this.teachTr && !(this.p.teachThr > 0))) return;
     const N = this.N, g = this.g, L = this.dtF ? this.L : params.leak, GL = this.dtF ? this.gl : g.leak, TP = 256;
     this.fastE = true; this.subNo = 0; this.tv = new Int32Array(N);
     const cls = new Uint16Array(N), vals = [], idx = new Map();
@@ -373,6 +640,8 @@ class SpikingNet {
     }
     else for (let s = 0; s < nSpk; s++) { const i = spk[s]; for (let k = start[i], e = start[i + 1]; k < e; k++) { const j = posts[k]; syn[j] += ws[k]; mk[j] = 1; } }
     if (this.rhList && params.plasticity) { const L = this.rhList, h = this.p.rcvHomeo, r0 = this.p.rcvRate, thr = this.thr; for (let q = 0; q < L.length; q++) { const i = L[q]; thr[i] += h * (sp[i] - r0); if (thr[i] <= (v[i] > R ? v[i] : R)) mk[i] = 1; } }
+    if (this.outBias) { const ob = this.outBias, o0 = this.g.nIn + this.g.nHid, h = this.p.outHomeo, r0 = this.p.outHomeoRate;
+      for (let m = 0; m < ob.length; m++) { ob[m] = clamp(ob[m] + h * (r0 - sp[o0 + m]), -10, 10); syn[o0 + m] += ob[m]; if (!this.fDense) mk[o0 + m] = 1; } }
     if (this.hhList || this.riId) this.sparseStep(sp, spk, nSpk, this.fDense ? null : mk);
     if (this.dc) this.denseStep(sp, this.fDense ? null : mk);
     if (this.anList) { if (this.p.actNoise > 0) this.actNoiseStep(); if (this.p.actFb > 0 || this.p.outInh > 0) this.actLoop(sp);   // v20 action noise / feedback (as the exact engine)
@@ -403,7 +672,8 @@ class SpikingNet {
       if (this.trust && this.trustT >= 0 && this.trustT-- === 0) this.updateTrust();
     }
     for (let c = 0; c < this.nCh; c++) { const s = this.chSrc[c]; for (let q = 0; q < s.length; q++) this.chSpikes[c] += sp[s[q]]; }
-    if (this.learning) this.stdp();       // (as the exact engine: traces only advance while learning)
+    if (this.univ) this.univSub(sp, spk, nSpk, this.fDense ? null : mk);
+    else if (this.learning || (this.glia && this.glia.gate && params.plasticity)) this.stdp();       // (as the exact engine: traces only advance while learning or tripartite glial gating)
   }
   tracesFast() {                             // (end of stdp) scaled traces: one factor update + one addition per spike
     const spk = this.spk, nSpk = this.nSpk;
@@ -504,21 +774,28 @@ class SpikingNet {
   }
   needStats() { const ng = this.ng; if (!ng) return null; return { mode: ng.pred ? 'mismatch' : 'negRPE', E: +ng.E.toFixed(3), events: ng.ev, added: ng.added, pruned: ng.pruned, alive: ng.alive, reserve: this.ngPlan.R, layer: this.ngPlan.L.length, dead: this.ngPlan.nDead, log: ng.log }; }
   // v20 action-channel noise: channel of a cell = the output it projects to most strongly (an output without such cells: itself)
+  // opt-in pl.oppAct (0 = off, bit-identical): inhibitory action columns projecting -w to output m get opponent channel nO + m
+  // (push-pull exploration noise -v[m] and opponent efference copy).
   initActNoise() {
-    const N = this.N, g = this.g, o0 = g.nIn + g.nHid, nO = g.nOut, ch = new Int16Array(N).fill(-1), best = new Float32Array(N), recv = new Uint8Array(N);
+    const N = this.N, g = this.g, o0 = g.nIn + g.nHid, nO = g.nOut, ch = new Int16Array(N).fill(-1), best = new Float32Array(N), recv = new Uint8Array(N), opp = this.p.oppAct > 0;
     for (const k of this.plastic) if (this.w0[k] > 0) recv[this.posts[k]] = 1;
-    for (let k = 0; k < this.posts.length; k++) { const i = this.pres[k], j = this.posts[k]; if (j >= o0 && recv[i] && this.ws[k] > best[i]) { best[i] = this.ws[k]; ch[i] = j - o0; } }
+    for (let k = 0; k < this.posts.length; k++) { const i = this.pres[k], j = this.posts[k]; if (j >= o0 && recv[i]) {
+      const w = this.ws[k], a = opp ? Math.abs(w) : w; if (a > best[i]) { best[i] = a; ch[i] = (opp && w < 0) ? (nO + j - o0) : (j - o0); } } }
     for (let m = 0; m < nO; m++) if (!ch.some(c => c === m)) ch[o0 + m] = m;   // an output without an action column gets the noise itself
     const L = [], C = []; for (let i = 0; i < N; i++) if (ch[i] >= 0) { L.push(i); C.push(ch[i]); }
     this.anList = Int32Array.from(L); this.anCh = Int16Array.from(C); this.anVal = new Float32Array(nO);
     this.anA = Math.exp(-1 / Math.max(1, this.p.actNoiseTau)); this.anRng = mulberry32(0x9e3779b1 ^ g.N);
     this.anF = 1; if (params.anSize > 0 && g.regions) { let f = 1; for (const r of g.regions) if (r && r.sizeF > f) f = r.sizeF; if (f > 1) this.anF = Math.sqrt(f); }   // R131 anSize (global, 0 = off, bit-identical; 1x unchanged): exploration noise x sqrt(size factor)
     const Lr = [], Cr = []; for (let i = 0; i < o0; i++) if (ch[i] >= 0) { Lr.push(i); Cr.push(ch[i]); } this.acList = Int32Array.from(Lr); this.acCh = Int16Array.from(Cr);   // the columns (without outputs)
+    if (this.p.actNoiseS > 0) { this.sensPrev = new Float32Array(g.nIn); this.sensNovel = 1; }
   }
   actLoop(sp) {                               // output spikes -> own column +actFb, other columns -actFb, other outputs -outInh
-    const g = this.g, o0 = g.nIn + g.nHid, nO = g.nOut, fb = this.p.actFb, oi = this.p.outInh, syn = this.syn, L = this.acList, C = this.acCh;
+    const g = this.g, o0 = g.nIn + g.nHid, nO = g.nOut, fb = this.p.actFb, oi = this.p.outInh, syn = this.syn, L = this.acList, C = this.acCh, opp = this.p.oppAct > 0;
     for (let m = 0; m < nO; m++) { if (!sp[o0 + m]) continue;
-      if (fb > 0) for (let q = 0; q < L.length; q++) syn[L[q]] += C[q] === m ? fb : -fb;
+      if (fb > 0) {
+        if (opp) { for (let q = 0; q < L.length; q++) { const c = C[q]; if (c === m) syn[L[q]] += fb; else if (c === nO + m) syn[L[q]] -= fb; } }
+        else for (let q = 0; q < L.length; q++) syn[L[q]] += C[q] === m ? fb : -fb;
+      }
       if (oi > 0) for (let j = 0; j < nO; j++) if (j !== m) syn[o0 + j] -= oi; }
   }
   anSelfF() {                                // R131 anSelf (global, 0 = off, bit-identical): self-calibrated exploration: noise x sqrt(B), B = max / mean of the outputs'
@@ -527,10 +804,508 @@ class SpikingNet {
     const S = this.anS, aa = this.anSa; let mx = 0, sm = 0; for (let m = 0; m < nO; m++) { S[m] = aa * S[m] + (1 - aa) * sp[o0 + m]; sm += S[m]; if (S[m] > mx) mx = S[m]; }
     return sm > 0 ? Math.sqrt(Math.max(1, mx * nO / sm)) : 1; }
   actNoiseStep() {
-    const v = this.anVal, a = this.anA, kv = this.crit && this.p.actNoiseV > 0 ? 1 / (1 + this.p.actNoiseV * Math.max(0, this.value)) : 1,   // v20: less exploration where more reward is expected
-          sd = kv * this.p.actNoise * Math.sqrt(1 - a * a) * (this.anF > 1 ? this.anF : 1) * (params.anSelf > 0 ? this.anSelfF() : 1), r = this.anRng, L = this.anList, C = this.anCh, syn = this.syn;
-    for (let m = 0; m < v.length; m++) { const u = r() || 1e-12, w = r(); v[m] = a * v[m] + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283185307 * w); }
-    for (let q = 0; q < L.length; q++) syn[L[q]] += v[C[q]];
+    const v = this.anVal, a = this.anA, kv = (this.crit || this.glia) && this.p.actNoiseV > 0 ? 1 / (1 + this.p.actNoiseV * Math.max(0, this.value)) : 1,   // v20: less exploration where more reward is expected
+          ks = this.p.actNoiseS > 0 ? 1 + this.p.actNoiseS * Math.exp(-(this.sensNovel != null ? this.sensNovel : 1) / 0.02)
+             : (this.glia && this.p.gliaArouse > 0 ? 1 + this.p.gliaArouse * (this.p.gliaCorr > 0 ? this.glia.meanGate : 1) * Math.exp(-this.glia.novel / 0.014) : 1),
+          sd = ks * kv * this.p.actNoise * Math.sqrt(1 - a * a) * (this.anF > 1 ? this.anF : 1) * (params.anSelf > 0 ? this.anSelfF() : 1), r = this.anRng, L = this.anList, C = this.anCh, syn = this.syn, nO = v.length, opp = this.p.oppAct > 0;
+    for (let m = 0; m < nO; m++) { const u = r() || 1e-12, w = r(); v[m] = a * v[m] + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283185307 * w); }
+    if (opp) for (let q = 0; q < L.length; q++) { const c = C[q]; syn[L[q]] += c < nO ? v[c] : -v[c - nO]; }
+    else for (let q = 0; q < L.length; q++) syn[L[q]] += v[C[q]];
+  }
+  // opt-in pl.glia > 0 (0 = off, bit-identical): 2D Laminar Astrocyte Syncytium tiled purely from g.pos[i] = [x, y].
+  // Unifies 5 mechanisms in one physical spatial medium without reading spec.inputs.group or spec.outputs.group:
+  //   1. Calcium stagnation / futility sensor (gliaArouse -> replaces actNoiseS)
+  //   2. Diffusing astrocyte valence pheromone Val[a] via Fick's-law gap junctions (replaces critShare + neuron critic)
+  //   3. Valence-gated ECM/astrocyte consolidation & aversive switching (gliaConsol -> replaces wConsol)
+  //   4. Lateral same-hemisphere plasticity wave (gliaDiff -> replaces topoConv)
+  //   5. Conserved Physarum metabolic territory budget E[T] (replaces grpPreNorm + dynamic gliaFlow)
+  //   gliaShuffle = 1: exact same tile counts, edge degrees, and equations with randomly permuted spatial graph (control).
+  initGlia() {
+    const g = this.g, N = this.N, nIn = g.nIn, h1 = nIn + g.nHid, pos = g.pos, pl = this.uni ? this.eList : this.plastic;
+    const isState = new Uint8Array(N), isPost = new Uint8Array(N);
+    for (let q = 0; q < pl.length; q++) { const k = pl[q]; if (this.w0[k] > 0) { isState[this.pres[k]] = 1; isPost[this.posts[k]] = 1; } }
+    if (!isState.some(x => x)) for (let i = nIn; i < h1; i++) isState[i] = 1;
+    // 1. Tile state cells into 2D laminar astrocyte territories purely by physical coordinates g.pos[i] = [x, y]
+    //    glia >= 2.5 (glia=3): per-neuron astrocyte resolution (zero coarse tile aliasing on discrete symbol maps!)
+    const tileMap = new Map(), cellStateTile = new Int32Array(N).fill(-1);
+    const sCells = [], sLam = [], sX = [], sY = [], perCell = this.p.glia >= 2.5;
+    for (let i = 0; i < N; i++) {
+      if (!isState[i]) continue;
+      const px = pos && pos[i] ? pos[i][0] : 0, py = pos && pos[i] ? pos[i][1] : 0;
+      const iy = Math.floor((py + 1) * 24 + 1e-4);
+      if (perCell) {
+        const tid = sCells.length;
+        sCells.push([i]); sLam.push(iy); sX.push(px); sY.push(py); cellStateTile[i] = tid;
+      } else {
+        const ix = Math.round(px * 5), key = iy * 1024 + ix;
+        let tid = tileMap.get(key);
+        if (tid == null) { tid = sCells.length; tileMap.set(key, tid); sCells.push([]); sLam.push(iy); sX.push(0); sY.push(0); }
+        sCells[tid].push(i); sX[tid] += px; sY[tid] += py; cellStateTile[i] = tid;
+      }
+    }
+    const nS = sCells.length;
+    if (!perCell) for (let a = 0; a < nS; a++) { sX[a] /= sCells[a].length; sY[a] /= sCells[a].length; }
+    // Deterministic permutation for spatial-geometry killer control (gliaShuffle = 1)
+    const perm = Int32Array.from({ length: nS }, (_, i) => i);
+    if (this.p.gliaShuffle > 0 && nS > 1) {
+      const rS = mulberry32((0x61a5f ^ Math.imul(N, 2654435761)) >>> 0);
+      for (let i = nS - 1; i > 0; i--) { const j = (rS() * (i + 1)) | 0; const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+    }
+    // 2. Build laminar lateral gap-junction edges (nearest left/right neighbors in each lamina along x)
+    const byLam = new Map();
+    for (let a = 0; a < nS; a++) { const L = sLam[a]; if (!byLam.has(L)) byLam.set(L, []); byLam.get(L).push(a); }
+    const edgeA = [], edgeB = [];
+    for (const arr of byLam.values()) {
+      arr.sort((a, b) => sX[a] - sX[b]);
+      for (let i = 0; i + 1 < arr.length; i++) { edgeA.push(perm[arr[i]]); edgeB.push(perm[arr[i + 1]]); }
+    }
+    // 3. Build lateral plasticity-wave diffusion buckets (same lamina, same hemisphere x<0 vs x>0, same post target)
+    //    With opt-in pl.gliaCallosal > 0: bilateral mirror-symmetric callosal coupling (x_pre, x_post) <-> (-x_pre, -x_post)
+    //    purely from 2D g.pos coordinates (zero spec group metadata). For gliaShuffle=1, permute logical (lam, x) via invPerm!
+    const invPerm = new Int32Array(nS); for (let i = 0; i < nS; i++) invPerm[perm[i]] = i;
+    const dwMap = new Map(), gCallosal = Math.min(1, Math.max(0, this.p.gliaCallosal || 0));
+    if (this.p.gliaDiff > 0 || gCallosal > 0) {
+      for (let q = 0; q < pl.length; q++) {
+        const k = pl[q]; if (!(this.w0[k] > 0)) continue;
+        const a = cellStateTile[this.pres[k]]; if (a < 0) continue;
+        const la = invPerm[a], xL = sX[la], hemi = xL < -0.08 ? 0 : xL > 0.08 ? 2 : 1;
+        if (hemi === 1) continue; // midline stays neutral between left and right hemispheres
+        let key;
+        if (gCallosal > 0) {
+          const post = this.posts[k], pxP = pos && pos[post] ? pos[post][0] : 0, pyP = pos && pos[post] ? pos[post][1] : 0;
+          const iyP = Math.floor((pyP + 1) * 24 + 1e-4);
+          const sH = hemi === 0 ? -1 : 1;
+          const cPost = Math.round(sH * pxP / 0.17); // canonical ipsi/contra post slot purely from g.pos
+          key = ((sLam[la] + 512) * 1024 + (iyP + 512)) * 256 + (cPost + 128);
+        } else {
+          key = (sLam[la] + 512) * 1048576 + hemi * 262144 + this.posts[k];
+        }
+        let arr = dwMap.get(key); if (!arr) { arr = []; dwMap.set(key, arr); }
+        arr.push(q);
+      }
+    }
+    const dwBuckets = [], dwK = [], gDiff = Math.min(1, Math.max(0, this.p.gliaDiff));
+    const invSig2 = 1 / (0.50 * 0.50);
+    for (const arr of dwMap.values()) if (arr.length > 1) {
+      const b = Int32Array.from(arr), nb = b.length, K = new Float32Array(nb * nb), xs = new Float32Array(nb), hs = new Int8Array(nb);
+      for (let i = 0; i < nb; i++) {
+        const xL = sX[invPerm[cellStateTile[this.pres[pl[b[i]]]]]];
+        hs[i] = xL < 0 ? -1 : 1;
+        xs[i] = gCallosal > 0 ? Math.abs(xL) : xL;
+      }
+      for (let i = 0; i < nb; i++) for (let j = 0; j < nb; j++) {
+        if (i === j) K[i * nb + j] = 1;
+        else {
+          const dx = xs[j] - xs[i];
+          const gW = hs[i] === hs[j] ? gDiff : gCallosal;
+          K[i * nb + j] = gW * Math.exp(-dx * dx * invSig2);
+        }
+      }
+      dwBuckets.push(b); dwK.push(K);
+    }
+    let maxB = 0; for (let i = 0; i < dwBuckets.length; i++) if (dwBuckets[i].length > maxB) maxB = dwBuckets[i].length;
+    // 4. Build postsynaptic astrocyte motor territories purely from g.pos[post][0]
+    //    glia=1: spatial x-columns (width ~0.54 -> left/center/right); glia=2: mediolateral (|x|>0.27 bilateral vs |x|<=0.27 medial)
+    const postList = [], postTerr = new Int32Array(N).fill(-1), tMap = new Map(), mlMode = this.p.glia >= 1.5;
+    for (let j = 0; j < N; j++) if (isPost[j]) postList.push(j);
+    const rawT = new Int32Array(postList.length);
+    for (let idx = 0; idx < postList.length; idx++) {
+      const j = postList[idx], px = pos && pos[j] ? pos[j][0] : 0;
+      const tx = mlMode ? (Math.abs(px) > 0.27 ? 1 : 0) : Math.round(px / 0.54);
+      let tid = tMap.get(tx); if (tid == null) { tid = tMap.size; tMap.set(tx, tid); }
+      rawT[idx] = tid;
+    }
+    if (this.p.gliaShuffle > 0 && rawT.length > 1) {
+      const rT = mulberry32((0x71b3c ^ Math.imul(N, 2654435761)) >>> 0);
+      for (let i = rawT.length - 1; i > 0; i--) { const j = (rT() * (i + 1)) | 0; const t = rawT[i]; rawT[i] = rawT[j]; rawT[j] = t; }
+    }
+    const nT = tMap.size, tCellsArr = Array.from({ length: nT }, () => []);
+    for (let idx = 0; idx < postList.length; idx++) { const j = postList[idx], tid = rawT[idx]; postTerr[j] = tid; tCellsArr[tid].push(j); }
+    // 4b. Optional activity-correlation-gated connexin-43 gap junctions (pl.gliaCorr > 0)
+    //     Tracks online Pearson correlation r_ab on spatial neighbor pairs so continuous topographic sheets
+    //     open lateral diffusion automatically while discrete mutually-exclusive symbol maps keep gap junctions closed!
+    let corrObj = null;
+    if (this.p.gliaCorr > 0) {
+      const pMap = new Map(), pA = [], pB = [];
+      const addPair = (a, b) => {
+        if (a === b || a < 0 || b < 0) return -1;
+        const lo = a < b ? a : b, hi = a < b ? b : a;
+        const key = lo * 65536 + hi;
+        let id = pMap.get(key);
+        if (id == null) { id = pA.length; pMap.set(key, id); pA.push(lo); pB.push(hi); }
+        return id;
+      };
+      const edgePair = new Int32Array(edgeA.length);
+      for (let i = 0; i < edgeA.length; i++) edgePair[i] = addPair(edgeA[i], edgeB[i]);
+      const dwPairIdx = dwBuckets.map(b => {
+        const nb = b.length, out = new Int32Array(nb * nb).fill(-1);
+        for (let i = 0; i < nb; i++) {
+          const ti = cellStateTile[this.pres[pl[b[i]]]], xi = sX[invPerm[ti]];
+          for (let j = 0; j < nb; j++) if (i !== j) {
+            const tj = cellStateTile[this.pres[pl[b[j]]]], xj = sX[invPerm[tj]];
+            // Same-hemisphere pair: gate by exact pairwise correlation; cross-hemisphere callosal mirror pair: -2 (gated by meanGate!)
+            out[i * nb + j] = (xi * xj > 0) ? addPair(ti, tj) : -2;
+          }
+        }
+        return out;
+      });
+      const nP = pA.length;
+      corrObj = {
+        nP, pA: Int32Array.from(pA), pB: Int32Array.from(pB),
+        edgePair, dwPairIdx,
+        mu: new Float32Array(nS), va: new Float32Array(nS),
+        pCov: new Float32Array(nP), pGate: new Float32Array(nP),
+        ticks: 0,
+      };
+    }
+    this.glia = {
+      nS, cellStateTile, sCells: sCells.map(a => Int32Array.from(a)), sX: Float32Array.from(sX), sY: Float32Array.from(sY), sLam: Int32Array.from(sLam),
+      edgeA: Int32Array.from(edgeA), edgeB: Int32Array.from(edgeB),
+      Val: new Float32Array(nS), ValTmp: new Float32Array(nS), z: new Float32Array(nS), x: new Float32Array(nS), xPrev: new Float32Array(nS),
+      mmp: new Float32Array(nS), mmpTmp: new Float32Array(nS),
+      mmpEff: this.p.gliaResetGate > 0 ? new Float32Array(nS) : null,
+      mmpLam: this.p.gliaResetGate > 0 ? (() => {
+        const lm = new Map();
+        for (let a = 0; a < nS; a++) { const L = sLam[a]; if (!lm.has(L)) lm.set(L, []); lm.get(L).push(a); }
+        const groups = [...lm.values()].map(arr => Int32Array.from(arr));
+        return { groups, int: new Float32Array(groups.length), cool: new Int32Array(groups.length), opens: 0 };
+      })() : null,
+      Ca: new Float32Array(nS), CaPrev: new Float32Array(nS), novel: 1, Vprev: 0, rBar: 0, dVar: 1,
+      dwBuckets, dwK, dwRaw: new Float32Array(pl.length), dwEff: new Float32Array(pl.length), dwAct: new Int32Array(maxB), dwActV: new Float32Array(maxB),
+      nT, postTerr, tCells: tCellsArr.map(a => Int32Array.from(a)), uT: new Float32Array(nT), E: new Float32Array(nT).fill(1), actT: new Float32Array(nT),
+      corr: corrObj, meanGate: corrObj ? 0 : 1,
+    };
+    // 5. Optional Tripartite Astrocyte Domain Gating (pl.gliaGate > 0) & Glia->Neuron Compilation (pl.gliaCompile > 0)
+    //    Partitions postsynaptic cells purely from g.pos[post] = [x, y] into coarse spatial motor zones (iy_post, tx_post)
+    //    and groups opposing zones in the same (iy_post, mediolateral_ring) for zero-sum glial motor contrast.
+    if (this.p.gliaGate > 0 && nS > 0 && postList.length > 0) {
+      const zMap = new Map(), rawZ = new Int32Array(postList.length), zLam = [], zRing = [];
+      for (let idx = 0; idx < postList.length; idx++) {
+        const j = postList[idx], px = pos && pos[j] ? pos[j][0] : 0, py = pos && pos[j] ? pos[j][1] : 0;
+        const iy = Math.floor((py + 1) * 24 + 1e-4), tx = Math.round(px / 0.54), key = iy * 1024 + tx;
+        let zid = zMap.get(key);
+        if (zid == null) { zid = zMap.size; zMap.set(key, zid); zLam.push(iy); zRing.push(Math.abs(px) > 0.27 ? 1 : 0); }
+        rawZ[idx] = zid;
+      }
+      if (this.p.gliaShuffle > 0 && rawZ.length > 1) {
+        const rZ = mulberry32((0x82c4d ^ Math.imul(N, 2654435761)) >>> 0);
+        for (let i = rawZ.length - 1; i > 0; i--) { const j = (rZ() * (i + 1)) | 0; const t = rawZ[i]; rawZ[i] = rawZ[j]; rawZ[j] = t; }
+      }
+      const nZ = zMap.size, postZone = new Int32Array(N).fill(-1), zCellsArr = Array.from({ length: nZ }, () => []);
+      for (let idx = 0; idx < postList.length; idx++) { const j = postList[idx], zid = rawZ[idx]; postZone[j] = zid; zCellsArr[zid].push(j); }
+      // Identify each motor zone's downstream output neuron & sign (+1 excitatory Go, -1 inhibitory NoGo) purely from outgoing weights
+      const o0 = nIn + g.nHid, zOut = new Int32Array(nZ).fill(-1), zSign = new Float32Array(nZ).fill(1);
+      for (let z = 0; z < nZ; z++) {
+        let bestOut = -1, bestW = 0, bestS = 1;
+        for (const j of zCellsArr[z]) {
+          for (let k = this.start[j], e = this.start[j + 1]; k < e; k++) {
+            const b = this.posts[k];
+            if (b >= o0) { const aw = Math.abs(this.w0[k]); if (aw > bestW) { bestW = aw; bestOut = b; bestS = this.w0[k] < 0 ? -1 : 1; } }
+          }
+        }
+        zOut[z] = bestOut; zSign[z] = bestS;
+      }
+      const zgMap = new Map();
+      for (let z = 0; z < nZ; z++) { const gk = zLam[z] * 4 + zRing[z]; if (!zgMap.has(gk)) zgMap.set(gk, []); zgMap.get(gk).push(z); }
+      const zGroups = [...zgMap.values()].map(a => Int32Array.from(a));
+      // Lateral same-hemisphere astrocyte neighbors per state tile for diffusing gate updates (uses invPerm for gliaShuffle parity)
+      const hMap = new Map();
+      for (let a = 0; a < nS; a++) {
+        const la = invPerm[a], xL = sX[la], hemi = xL < -0.08 ? 0 : xL > 0.08 ? 2 : 1;
+        if (hemi === 1) continue;
+        const hk = (sLam[la] + 512) * 4 + hemi;
+        if (!hMap.has(hk)) hMap.set(hk, []);
+        hMap.get(hk).push(a);
+      }
+      const gBuckets = [], gK = [], gD = Math.min(1, Math.max(0, this.p.gliaDiff));
+      for (const arr of hMap.values()) if (arr.length > 1) {
+        const b = Int32Array.from(arr), nb = b.length, K = new Float32Array(nb * nb), xs = new Float32Array(nb);
+        for (let i = 0; i < nb; i++) xs[i] = sX[invPerm[b[i]]];
+        for (let i = 0; i < nb; i++) for (let j = 0; j < nb; j++) {
+          if (i === j) K[i * nb + j] = 1;
+          else { const dx = xs[j] - xs[i]; K[i * nb + j] = gD * Math.exp(-dx * dx * invSig2); }
+        }
+        gBuckets.push(b); gK.push(K);
+      }
+      // Map each plastic excitatory synapse k (and its index q in plastic) to its astrocyte (a, z) bridge
+      const synK = [], synQ = [], synA = [], synZ = [];
+      for (let q = 0; q < pl.length; q++) {
+        const k = pl[q]; if (!(this.w0[k] > 0)) continue;
+        const a = cellStateTile[this.pres[k]], z = postZone[this.posts[k]];
+        if (a >= 0 && z >= 0) { synK.push(k); synQ.push(q); synA.push(a); synZ.push(z); }
+      }
+      const nAZ = nS * nZ;
+      const domCnt = new Int32Array(nAZ);
+      for (let i = 0; i < synK.length; i++) domCnt[synA[i] * nZ + synZ[i]]++;
+      this.wStruct = Float32Array.from(this.ws);
+      this.glia.gate = {
+        nZ, postZone, zCells: zCellsArr.map(a => Int32Array.from(a)), zGroups, zOut, zSign,
+        logG: new Float32Array(nAZ), dLogG: new Float32Array(nAZ), effD: new Float32Array(nAZ),
+        domEl: new Float32Array(nAZ), domCnt,
+        gBuckets, gK, synK: Int32Array.from(synK), synQ: Int32Array.from(synQ), synA: Int32Array.from(synA), synZ: Int32Array.from(synZ),
+      };
+    }
+    this.value = 0; this.delta = 0; this.lastDelta = 0; this.reward = 0;
+  }
+  gliaTick() {
+    const gl = this.glia, nS = gl.nS, sC = gl.sCells, x = gl.x, Ca = gl.Ca, CaP = gl.CaPrev;
+    const tr = this.fastE ? this.trS : this.trace, k = (1 - (this.dtF ? this.td : params.traceDecay)) * (this.fastE ? this.trG : 1);
+    let diff = 0, mag = 0;
+    for (let a = 0; a < nS; a++) {
+      const cs = sC[a]; let s = 0;
+      for (let i = 0; i < cs.length; i++) s += tr[cs[i]] * k;
+      const r = s / cs.length;
+      x[a] = r;
+      const cPrev = Ca[a], cNew = 0.85 * cPrev + 0.15 * r;
+      CaP[a] = cPrev; Ca[a] = cNew;
+      diff += Math.abs(cNew - cPrev); mag += cNew + cPrev;
+    }
+    gl.novel = 0.95 * gl.novel + 0.05 * (diff / (1e-6 + mag));
+    if (gl.nT > 1) {
+      const tC = gl.tCells, actT = gl.actT;
+      for (let t = 0; t < gl.nT; t++) {
+        const cs = tC[t]; let s = 0;
+        for (let i = 0; i < cs.length; i++) s += tr[cs[i]] * k;
+        actT[t] = cs.length ? s / cs.length : 0;
+      }
+    }
+    if (gl.corr) {
+      const c = gl.corr, mu = c.mu, va = c.va, pA = c.pA, pB = c.pB, pCov = c.pCov, pGate = c.pGate;
+      const alpha = c.ticks < 50 ? 1 / (c.ticks + 1) : 0.01;
+      const thr = Math.min(0.95, Math.max(0, this.p.gliaCorr)), invSpan = 1 / Math.max(1e-4, 1 - thr);
+      c.ticks++;
+      for (let a = 0; a < nS; a++) {
+        const dx = x[a] - mu[a];
+        mu[a] += alpha * dx;
+        va[a] = (1 - alpha) * va[a] + alpha * dx * (x[a] - mu[a]);
+      }
+      for (let p = 0; p < c.nP; p++) {
+        const a = pA[p], b = pB[p];
+        pCov[p] = (1 - alpha) * pCov[p] + alpha * (x[a] - mu[a]) * (x[b] - mu[b]);
+        const den = Math.sqrt(Math.max(1e-10, va[a] * va[b]));
+        const r = den > 1e-5 ? pCov[p] / den : 0;
+        pGate[p] = r > thr ? Math.min(1, (r - thr) * invSpan) : 0;
+      }
+      const ep = c.edgePair; let sG = 0, nAct = 0;
+      for (let i = 0; i < ep.length; i++) {
+        const p = ep[i]; if (p < 0) continue;
+        if (va[pA[p]] > 1e-7 && va[pB[p]] > 1e-7) { sG += pGate[p]; nAct++; }
+      }
+      gl.meanGate = nAct > 0 ? sG / nAct : 0;
+    }
+  }
+  gliaGateStep(m) {
+    const gl = this.glia, gt = gl.gate, nS = gl.nS, nZ = gt.nZ, p = this.p;
+    const logG = gt.logG, dLogG = gt.dLogG, effD = gt.effD, domEl = gt.domEl, domCnt = gt.domCnt, x = gl.x, Val = gl.Val;
+    const synK = gt.synK, synQ = gt.synQ, synA = gt.synA, synZ = gt.synZ;
+    let changed = false;
+    if (m !== 0) {
+      const el = this.elig, d2Map = this.d2 ? this.d2.qToI : null, d2El = this.d2 ? this.d2.elig : null, d2G = this.d2 ? this.d2.gain : null;
+      const gc = p.gliaConsol > 0 ? p.gliaConsol : 0, eta = p.gliaGate;
+      domEl.fill(0);
+      for (let i = 0; i < synK.length; i++) {
+        const k = synK[i], a = synA[i], z = synZ[i];
+        let e = el[k];
+        if (d2Map) {
+          const di = d2Map[synQ[i]];
+          if (di >= 0) {
+            const va = Val[a];
+            if (va < 0) { const ku = (gc || 8) * va, av = 1 - 1 / (1 + ku * ku); e = (1 - av) * e + av * (d2G[di] * d2El[di]); }
+          }
+        }
+        domEl[a * nZ + z] += e;
+      }
+      for (let a = 0; a < nS; a++) {
+        const step = eta * m, base = a * nZ;
+        for (let z = 0; z < nZ; z++) { const c = domCnt[base + z]; dLogG[base + z] = c > 0 ? step * (domEl[base + z] / c) : 0; }
+      }
+      effD.set(dLogG);
+      const B = gt.gBuckets, Ks = gt.gK;
+      for (let bi = 0; bi < B.length; bi++) {
+        const b = B[bi], nb = b.length, K = Ks[bi];
+        for (let z = 0; z < nZ; z++) {
+          let any = false;
+          for (let j = 0; j < nb; j++) if (dLogG[b[j] * nZ + z] !== 0) { any = true; break; }
+          if (!any) continue;
+          for (let i = 0; i < nb; i++) {
+            const row = i * nb; let num = 0, den = 0;
+            for (let j = 0; j < nb; j++) {
+              const dv = dLogG[b[j] * nZ + z]; if (dv === 0) continue;
+              const wK = K[row + j]; num += wK * dv; den += wK;
+            }
+            effD[b[i] * nZ + z] = den > 1 ? num / den : num;
+          }
+        }
+      }
+      for (let i = 0; i < logG.length; i++) {
+        const dv = effD[i]; if (dv === 0) continue;
+        logG[i] = clamp(logG[i] + dv, -3.2, 2.6); changed = true;
+      }
+    }
+    // Valence-gated astrocyte relaxation toward neutral gate (logG -> 0): protects walls (Val≈0) and accelerates world-flip reset when Val crosses 0
+    if (p.wAnchor > 0) {
+      const anc = p.wAnchor, gc = p.gliaConsol > 0 ? p.gliaConsol : 0;
+      for (let a = 0; a < nS; a++) {
+        const xa = x[a]; if (xa <= 1e-4) continue;
+        const ku = gc * Val[a], ea = Math.min(1, (gc > 0 ? anc / (1 + ku * ku) : anc) * xa);
+        const base = a * nZ;
+        for (let z = 0; z < nZ; z++) { const v = logG[base + z]; if (v !== 0) { logG[base + z] = v * (1 - ea); changed = true; } }
+      }
+    }
+    // Optional slow Glia->Neuron structural compilation (pl.gliaCompile > 0): preserves w_eff = wStruct * exp(logG) while migrating proven gates into wStruct
+    if (p.gliaCompile > 0) {
+      const cmp = p.gliaCompile, gc = p.gliaConsol > 0 ? p.gliaConsol : 8, wS = this.wStruct, wMax = params.wMax;
+      const synK = gt.synK, synA = gt.synA, synZ = gt.synZ;
+      for (let i = 0; i < synK.length; i++) {
+        const a = synA[i], z = synZ[i], lg = logG[a * nZ + z];
+        if (Math.abs(lg) < 1e-5) continue;
+        const ku = gc * Val[a], con = 1 - 1 / (1 + ku * ku);
+        if (con < 0.05) continue;
+        const k = synK[i], step = Math.min(0.1, cmp * con);
+        wS[k] = clamp(wS[k] * Math.exp(step * lg), 0.05, wMax);
+      }
+      for (let a = 0; a < nS; a++) {
+        const ku = gc * Val[a], con = 1 - 1 / (1 + ku * ku);
+        if (con < 0.05) continue;
+        const step = Math.min(0.1, cmp * con), base = a * nZ;
+        for (let z = 0; z < nZ; z++) logG[base + z] *= (1 - step);
+      }
+      changed = true;
+    }
+    if (changed) {
+      const ws = this.ws, wS = this.wStruct, wMax = params.wMax, synK = gt.synK, synA = gt.synA, synZ = gt.synZ;
+      for (let i = 0; i < synK.length; i++) {
+        const k = synK[i];
+        ws[k] = Math.min(wMax, wS[k] * Math.exp(logG[synA[i] * nZ + synZ[i]]));
+      }
+      if (p.preNorm > 0) {
+        if (!this.npStart) this.buildNp();
+        for (let i = 0; i < this.N; i++) if (this.npStart[i + 1] > this.npStart[i]) this.normPre(i);
+      }
+    }
+  }
+  gliaCriticStep(r, outcome) {
+    const gl = this.glia, nS = gl.nS, Val = gl.Val, z = gl.z, x = gl.x, xp = gl.xPrev, p = this.p;
+    let V = 0; for (let a = 0; a < nS; a++) V += Val[a] * x[a];
+    const vfOn = p.rpeVFloor !== 0, vf = p.rpeVFloor > 0 ? 0 : p.rpeVFloor;
+    if (vfOn && V < vf) V = vf;
+    let delta = 0;
+    if (p.rpeMode === 1) {
+      if (r !== 0 || outcome) {
+        delta = r - V; this.lastDelta = delta;
+        if (params.plasticity && p.rpeLr > 0) {
+          let xx = 0; for (let a = 0; a < nS; a++) xx += x[a] * x[a];
+          const step = p.rpeLr * delta / (p.rpeEps + xx);
+          for (let a = 0; a < nS; a++) Val[a] += step * x[a];
+        }
+      }
+    } else {
+      let rEff = r;
+      if (p.rpeBase > 0) { rEff = r - gl.rBar; gl.rBar += p.rpeBase * (r - gl.rBar); }
+      delta = rEff + p.rpeGamma * V - gl.Vprev;
+      const gLam = p.rpeGamma * p.rpeLambda;
+      let zz = 0; for (let a = 0; a < nS; a++) { z[a] = gLam * z[a] + xp[a]; zz += z[a] * z[a]; }
+      if (params.plasticity && p.rpeLr > 0) {
+        const step = p.rpeLr * delta / (p.rpeEps + zz);
+        for (let a = 0; a < nS; a++) Val[a] += step * z[a];
+      }
+    }
+    // Opt-in pl.gliaReset > 0: Surprise-triggered astrocyte ECM remodeling (MMP-9 / Noradrenaline analogue)
+    // Accumulates sustained signed valence contradictions (Val[a] * delta < 0); activates only above biological threshold (0.35)
+    // so normal stable worlds stay locked while real mid-life world flips locally dissolve contradicted color laminae!
+    if (params.plasticity && p.gliaReset > 0 && gl.mmp) {
+      const mmp = gl.mmp, mTmp = gl.mmpTmp, gR = p.gliaReset, mEff = gl.mmpEff, mLam = gl.mmpLam;
+      for (let a = 0; a < nS; a++) mmp[a] *= 0.992;
+      if (r !== 0 && delta !== 0) {
+        for (let a = 0; a < nS; a++) {
+          const xa = x[a] > xp[a] ? x[a] : xp[a];
+          if (xa > 0.02 && Val[a] * delta < 0) {
+            const contra = -Val[a] * delta * xa;
+            mmp[a] = Math.min(1, mmp[a] + gR * contra * 2.5);
+            if (!mEff && mmp[a] > 0.35) Val[a] *= Math.max(0, 1 - 0.30 * ((mmp[a] - 0.35) / 0.65) * xa);
+          }
+        }
+      }
+      if (p.gliaDiff > 0 && gl.edgeA.length > 0) {
+        const eA = gl.edgeA, eB = gl.edgeB, dM = Math.min(0.45, p.gliaDiff) * 0.5;
+        const cEp = gl.corr ? gl.corr.edgePair : null, cPg = gl.corr ? gl.corr.pGate : null;
+        mTmp.set(mmp);
+        for (let i = 0; i < eA.length; i++) {
+          const g = cEp ? (cEp[i] >= 0 ? cPg[cEp[i]] : 0) : 1;
+          if (g === 0) continue;
+          const a = eA[i], b = eB[i], flux = dM * g * (mmp[b] - mmp[a]);
+          mTmp[a] += flux; mTmp[b] -= flux;
+        }
+        for (let a = 0; a < nS; a++) mmp[a] = Math.min(1, Math.max(0, mTmp[a]));
+      }
+      // Run 41 opt-in pl.gliaResetGate > 0: Multi-bite laminar PNN digestion integrator (0% stable-world loss!)
+      if (mEff && mLam) {
+        const gateThr = p.gliaResetGate, grps = mLam.groups, lInt = mLam.int, lCool = mLam.cool;
+        for (let a = 0; a < nS; a++) if (mEff[a] > 0) { mEff[a] *= 0.9965; if (mEff[a] < 0.01) mEff[a] = 0; }
+        for (let gi = 0; gi < grps.length; gi++) {
+          if (lCool[gi] > 0) lCool[gi]--;
+          const grp = grps[gi], nG = grp.length;
+          let over = 0;
+          for (let i = 0; i < nG; i++) { const mv = mmp[grp[i]]; if (mv > 0.35) over += (mv - 0.35); }
+          lInt[gi] = lInt[gi] * 0.9955 + (nG ? over / nG : 0) * 0.055;
+          if (lCool[gi] === 0 && lInt[gi] >= gateThr) {
+            lInt[gi] = 0; lCool[gi] = 450; mLam.opens++;
+            const st = this.start, isP = this.isPlastic, ws = this.ws, w0 = this.w0;
+            const dissolveGroup = (gTiles, keepW, keepV, effV) => {
+              for (let i = 0; i < gTiles.length; i++) {
+                const a = gTiles[i]; mEff[a] = Math.max(mEff[a], effV); Val[a] *= keepV; mmp[a] = 0;
+                const cs = gl.sCells[a];
+                for (let ci = 0; ci < cs.length; ci++) {
+                  const pre = cs[ci];
+                  for (let k = st[pre], e = st[pre + 1]; k < e; k++) if (isP[k]) { ws[k] = keepW * ws[k] + (1 - keepW) * w0[k]; this.elig[k] = 0; }
+                }
+              }
+            };
+            // 1) Local MMP-9 PNN dissolution in the directly contradicted lamina
+            dissolveGroup(grp, 0.25, 0.0, 1.0);
+            // 2) Locus Coeruleus Noradrenaline broadcast: also loosen any high-valence avoided lamina (|Val|>0.08, e.g. former poison!) while leaving Val≈0 wall laminae 100% locked!
+            for (let gj = 0; gj < grps.length; gj++) {
+              if (gj === gi) continue;
+              const oGrp = grps[gj]; let sAbs = 0;
+              for (let i = 0; i < oGrp.length; i++) sAbs += Math.abs(Val[oGrp[i]]);
+              if (oGrp.length && (sAbs / oGrp.length) > 0.08) { lCool[gj] = 450; lInt[gj] = 0; dissolveGroup(oGrp, 0.40, 0.15, 0.85); }
+            }
+          }
+        }
+      }
+    }
+    // Fick's-law lateral gap-junction diffusion of astrocyte valence pheromone Val[a] (exact conservation!)
+    if (params.plasticity && p.gliaDiff > 0 && gl.edgeA.length > 0) {
+      const eA = gl.edgeA, eB = gl.edgeB, dV = Math.min(0.45, p.gliaDiff) * 0.5, tmp = gl.ValTmp;
+      const cEp = gl.corr ? gl.corr.edgePair : null, cPg = gl.corr ? gl.corr.pGate : null;
+      const gs = p.gliaSharp > 0 ? p.gliaSharp : 0;
+      tmp.set(Val);
+      for (let i = 0; i < eA.length; i++) {
+        let g = cEp ? (cEp[i] >= 0 ? cPg[cEp[i]] : 0) : 1;
+        if (g === 0) continue;
+        const a = eA[i], b = eB[i];
+        if (gs > 0) { const vm = Math.max(Math.abs(Val[a]), Math.abs(Val[b])), kv = gs * vm; g /= (1 + kv * kv); }
+        const flux = dV * g * (Val[b] - Val[a]);
+        tmp[a] += flux; tmp[b] -= flux;
+      }
+      Val.set(tmp);
+    }
+    // Physarum conserved metabolic flow E[T] across postsynaptic motor territories
+    if (params.plasticity && p.gliaFlow > 0 && gl.nT > 1) {
+      const nT = gl.nT, uT = gl.uT, E = gl.E, actT = gl.actT, fGate = p.gliaCorr > 0 ? gl.meanGate : 1;
+      let meanA = 0; for (let t = 0; t < nT; t++) meanA += actT[t]; meanA /= nT;
+      for (let t = 0; t < nT; t++) uT[t] = 0.9995 * uT[t] + 20 * p.gliaFlow * fGate * delta * (actT[t] - meanA);
+      let sumE = 0;
+      for (let t = 0; t < nT; t++) { E[t] = clamp(1 + 0.45 * Math.tanh(uT[t]), 0.55, 1.45); sumE += E[t]; }
+      const invMean = nT / sumE;
+      for (let t = 0; t < nT; t++) E[t] *= invMean;
+    }
+    for (let a = 0; a < nS; a++) xp[a] = x[a];
+    let V2 = 0; for (let a = 0; a < nS; a++) V2 += Val[a] * x[a];
+    if (vfOn && V2 < vf) V2 = vf;
+    if (p.rpeMode !== 1 && p.rpeNorm > 0) { gl.dVar += p.rpeNorm * (delta * delta - gl.dVar); delta = delta / Math.sqrt(Math.max(1e-4, gl.dVar)); }
+    gl.Vprev = V2; this.value = V2; this.delta = delta; if (p.rpeMode !== 1) this.lastDelta = delta; this.reward = r;
+    return delta;
   }
   // v20 (round 21) critic: value V = sum u_i x_i over the state cells (see PL_DEFAULTS rpe*), TD error -> dopamine
   initCritic() {
@@ -538,24 +1313,188 @@ class SpikingNet {
     if (src === 1 && g.mix) { for (let i = h0; i < h1; i++) if (g.mix[i]) S.push(i); }
     if (!S.length && src !== 2) { const pre = new Uint8Array(N); for (const k of this.plastic) if (this.w0[k] > 0) pre[this.pres[k]] = 1; for (let i = 0; i < N; i++) if (pre[i]) S.push(i); }
     if (!S.length) for (let i = h0; i < h1; i++) S.push(i);
-    this.crit = { S: Int32Array.from(S), u: new Float32Array(S.length), z: new Float32Array(S.length), xPrev: new Float32Array(S.length), Vprev: 0 };
+    this.crit = { S: Int32Array.from(S), u: new Float32Array(S.length), z: new Float32Array(S.length), xPrev: new Float32Array(S.length), Vprev: 0, rBar: 0, dVar: 1 };
+    if (this.p.wConsol > 0 || this.p.oppD2 > 0 || this.p.oppGo > 0) {
+      const uMap = new Int32Array(N).fill(-1);
+      for (let q = 0; q < S.length; q++) uMap[S[q]] = q;
+      this.crit.uMap = uMap;
+    }
+    if (this.p.critShare > 0) {
+      const nIn = g.nIn, spec = currentEnv().spec, IN = spec && spec.inputs ? spec.inputs : null;
+      const cellGrp = new Int32Array(N).fill(-1), bestW = new Float32Array(N), gMap = new Map();
+      if (IN && IN.length === nIn) {
+        for (let k = 0; k < this.posts.length; k++) {
+          const a = this.pres[k], b = this.posts[k];
+          if (a < nIn && b >= nIn && this.w0[k] > bestW[b]) {
+            bestW[b] = this.w0[k];
+            const gn = IN[a].group || 'in';
+            let id = gMap.get(gn); if (id == null) { id = gMap.size; gMap.set(gn, id); }
+            cellGrp[b] = id;
+          }
+        }
+      }
+      const grps = Array.from({ length: gMap.size }, () => []);
+      for (let q = 0; q < S.length; q++) { const id = cellGrp[S[q]]; if (id >= 0) grps[id].push(q); }
+      this.crit.grp = grps.filter(a => a.length > 1).map(a => Int32Array.from(a));
+      this.crit.uOld = new Float32Array(S.length);
+    }
     this.value = 0; this.delta = 0; this.lastDelta = 0; this.reward = 0;
+  }
+  // opt-in pl.topoShare / pl.topoConv (0 = off, bit-identical):
+  //   topoShare > 0: groups plastic reward synapses by (generic spec input group of pre, post column), kernel on topo[pre1] - topo[pre2].
+  //   topoConv  > 0: convolution-style relative-offset transfer; groups by (spec input group, spec output group, Go/NoGo sign),
+  //                  kernel on |topo[pre1] - topo[post1]| - |topo[pre2] - topo[post2]| (translation- & mirror-equivariant).
+  initTopoShare() {
+    const g = this.g, N = this.N, nIn = g.nIn, o0 = nIn + g.nHid, spec = currentEnv().spec, IN = spec && spec.inputs ? spec.inputs : null, OUT = spec && spec.outputs ? spec.outputs : null;
+    const grpId = new Int32Array(N).fill(-1), gMap = new Map();
+    if (IN && IN.length === nIn) {
+      const bestW = new Float32Array(N);
+      for (let k = 0; k < this.posts.length; k++) {
+        const a = this.pres[k], b = this.posts[k];
+        if (a < nIn && b >= nIn && this.w0[k] > bestW[b]) {
+          bestW[b] = this.w0[k];
+          const gn = IN[a].group || 'in';
+          let id = gMap.get(gn); if (id == null) { id = gMap.size; gMap.set(gn, id); }
+          grpId[b] = id;
+        }
+      }
+    }
+    const topo = new Float32Array(N);
+    for (let i = 0; i < N; i++) topo[i] = g.topo && !Number.isNaN(g.topo[i]) ? g.topo[i] : (g.pos && g.pos[i] ? g.pos[i][0] : 0);
+    const pl = this.uni ? this.eList : this.plastic;
+    const useConv = this.p.topoConv > 0, sigma = useConv ? this.p.topoConv : this.p.topoShare;
+    const outGrpId = useConv ? new Int32Array(N).fill(-1) : null, pSign = useConv ? new Uint8Array(N) : null;
+    if (useConv && OUT && OUT.length === g.nOut) {
+      const ogMap = new Map(), bestO = new Float32Array(N);
+      for (let k = 0; k < this.posts.length; k++) {
+        const a = this.pres[k], b = this.posts[k];
+        if (b >= o0 && a >= nIn && a < o0) {
+          const aw = Math.abs(this.w0[k]);
+          if (aw > bestO[a]) {
+            bestO[a] = aw;
+            const ogn = OUT[b - o0].group || 'out';
+            let oid = ogMap.get(ogn); if (oid == null) { oid = ogMap.size; ogMap.set(ogn, oid); }
+            outGrpId[a] = oid; pSign[a] = this.w0[k] < 0 ? 1 : 0;
+          }
+        }
+      }
+    }
+    const buckets = new Map();
+    for (let q = 0; q < pl.length; q++) {
+      const k = pl[q], a = this.pres[k], b = this.posts[k], gid = grpId[a];
+      if (gid < 0 || !(this.w0[k] > 0)) continue;
+      let key;
+      if (useConv) { const oid = outGrpId[b]; if (oid < 0) continue; key = (gid * 1024 + oid * 2 + pSign[b]); }
+      else key = gid * 65536 + b;
+      let arr = buckets.get(key); if (!arr) { arr = []; buckets.set(key, arr); }
+      arr.push(q);
+    }
+    const list = [], kernels = [], invS2 = 1 / (sigma * sigma);
+    for (const arr of buckets.values()) if (arr.length > 1) {
+      const b = Int32Array.from(arr), nb = b.length, K = new Float32Array(nb * nb), feat = new Float32Array(nb);
+      for (let i = 0; i < nb; i++) {
+        const e = pl[b[i]];
+        feat[i] = useConv ? Math.abs(topo[this.pres[e]] - topo[this.posts[e]]) : topo[this.pres[e]];
+      }
+      for (let i = 0; i < nb; i++) {
+        const f2 = feat[i];
+        for (let j = 0; j < nb; j++) { const dt = feat[j] - f2; K[i * nb + j] = Math.exp(-dt * dt * invS2); }
+      }
+      list.push(b); kernels.push(K);
+    }
+    this.tsBuckets = list; this.tsK = kernels; this.tsDw = new Float32Array(pl.length); this.tsEff = new Float32Array(pl.length);
+    let maxB = 0; for (let i = 0; i < list.length; i++) if (list[i].length > maxB) maxB = list[i].length;
+    this.tsAct = new Int32Array(maxB); this.tsActV = new Float32Array(maxB);
+  }
+  // opt-in pl.oppD2 / pl.oppGo (0 = off, bit-identical): output-group-centered zero-sum motor-efference aversive opponent plasticity.
+  // For plastic receivers projecting to output m in a multi-output spec.outputs[m].group:
+  //   - inhibitory NoGo (w0 < 0, oppD2 > 0): gain = -oppD2 (punishment strengthens NoGo brake on executed excess action)
+  //   - excitatory Go   (w0 > 0, oppGo > 0): gain = +oppGo (punishment weakens executed Go and strengthens escape Go in the same group!)
+  initOppD2() {
+    const g = this.g, N = this.N, o0 = g.nIn + g.nHid, nO = g.nOut, pl = this.plastic;
+    const spec = currentEnv().spec, OUT = spec && spec.outputs ? spec.outputs : null;
+    const gMap = new Map(), oGrp = new Int32Array(nO);
+    for (let m = 0; m < nO; m++) {
+      const gn = OUT && OUT[m] && OUT[m].group ? OUT[m].group : 'out';
+      let id = gMap.get(gn); if (id == null) { id = gMap.size; gMap.set(gn, id); }
+      oGrp[m] = id;
+    }
+    const gMem = Array.from({ length: gMap.size }, () => []);
+    for (let m = 0; m < nO; m++) gMem[oGrp[m]].push(m);
+    const d2Out = new Int32Array(N).fill(-1), d2Gain = new Float32Array(N), bestW = new Float32Array(N);
+    const gNeg = this.p.oppD2 > 0 ? -this.p.oppD2 : 0, gPos = this.p.oppGo > 0 ? this.p.oppGo : 0;
+    for (let k = 0; k < this.posts.length; k++) {
+      const a = this.pres[k], b = this.posts[k];
+      if (b < o0) continue;
+      const w = this.w0[k], aw = Math.abs(w);
+      if (aw <= bestW[a]) continue;
+      if (w < 0 && gNeg !== 0) { bestW[a] = aw; d2Out[a] = b - o0; d2Gain[a] = gNeg; }
+      else if (w > 0 && gPos !== 0) { bestW[a] = aw; d2Out[a] = b - o0; d2Gain[a] = gPos; }
+    }
+    const qToI = new Int32Array(pl.length).fill(-1), preA = [], mA = [], gainA = [];
+    for (let q = 0; q < pl.length; q++) {
+      const k = pl[q], po = this.posts[k], mOut = d2Out[po];
+      if (mOut >= 0 && gMem[oGrp[mOut]].length >= 2) { qToI[q] = preA.length; preA.push(this.pres[k]); mA.push(mOut); gainA.push(d2Gain[po]); }
+    }
+    if (!preA.length) return;
+    this.d2 = {
+      qToI, pre: Int32Array.from(preA), mOut: Int16Array.from(mA), gain: Float32Array.from(gainA), oGrp,
+      gMem: gMem.map(a => Int16Array.from(a)), gMean: new Float32Array(gMem.length),
+      elig: new Float32Array(preA.length), dEl: Math.exp(-1 / Math.max(1, this.p.tauElig)),
+    };
+  }
+  d2Step() {
+    const d2 = this.d2, o0 = this.g.nIn + this.g.nHid, sp = this.spiked;
+    const gMem = d2.gMem, gMean = d2.gMean, oGrp = d2.oGrp;
+    for (let gi = 0; gi < gMem.length; gi++) {
+      const mem = gMem[gi]; if (mem.length < 2) continue;
+      let s = 0; for (let j = 0; j < mem.length; j++) s += sp[o0 + mem[j]];
+      gMean[gi] = s / mem.length;
+    }
+    const el = d2.elig, dEl = d2.dEl, pre = d2.pre, mOut = d2.mOut, xP = this.xPre, gP = this.fastE ? this.pG : 1;
+    for (let i = 0; i < el.length; i++) {
+      const m = mOut[i], cm = sp[o0 + m] - gMean[oGrp[m]];
+      el[i] = el[i] * dEl + cm * xP[pre[i]] * gP;
+    }
   }
   // one critic step per tick: returns the TD error for reward r (and learns u)
   criticStep(r, outcome) {
     const c = this.crit, S = c.S, u = c.u, z = c.z, xp = c.xPrev, p = this.p, tr = this.fastE ? this.trS : this.trace, k = (1 - (this.dtF ? this.td : params.traceDecay)) * (this.fastE ? this.trG : 1);   // (R66 fast engine: scaled trace)
     let V = 0; for (let q = 0; q < S.length; q++) V += u[q] * tr[S[q]] * k;
+    const vfOn = p.rpeVFloor !== 0, vf = p.rpeVFloor > 0 ? 0 : p.rpeVFloor;
+    if (vfOn && V < vf) V = vf;
     if (p.rpeMode === 1) {                     // outcome-only (Rescorla-Wagner) critic: dopamine = r - V at outcome events (a reward, or a trial end the task marks with ev.outcome, so an omitted reward counts), 0 otherwise
       let delta = 0;
-      if (r !== 0 || outcome) { delta = r - V; this.lastDelta = delta; if (params.plasticity && p.rpeLr > 0) { let xx = 0; for (let q = 0; q < S.length; q++) { const x = tr[S[q]] * k; xx += x * x; }
-        const a = p.rpeLr * delta / (p.rpeEps + xx); for (let q = 0; q < S.length; q++) u[q] += a * tr[S[q]] * k; } }
+      if (r !== 0 || outcome) { delta = r - V; this.lastDelta = delta; if (params.plasticity && p.rpeLr > 0) {
+        const doCS = c.grp && c.grp.length > 0 && p.critShare > 0; if (doCS) c.uOld.set(u);
+        let xx = 0; for (let q = 0; q < S.length; q++) { const x = tr[S[q]] * k; xx += x * x; }
+        const a = p.rpeLr * delta / (p.rpeEps + xx); for (let q = 0; q < S.length; q++) u[q] += a * tr[S[q]] * k;
+        if (doCS) { const cs = Math.min(1, p.critShare), grps = c.grp, uOld = c.uOld;
+          for (let gIdx = 0; gIdx < grps.length; gIdx++) { const idx = grps[gIdx], nb = idx.length; let sumDu = 0;
+            for (let i = 0; i < nb; i++) sumDu += u[idx[i]] - uOld[idx[i]];
+            if (sumDu === 0) continue; const meanDu = sumDu / nb;
+            for (let i = 0; i < nb; i++) { const q = idx[i]; u[q] = uOld[q] + (1 - cs) * (u[q] - uOld[q]) + cs * meanDu; } } }
+      } }
       this.value = V; this.delta = delta; this.reward = r; return delta;
     }
-    const delta = r + p.rpeGamma * V - c.Vprev, gl = p.rpeGamma * p.rpeLambda;
+    let rEff = r;
+    if (p.rpeBase > 0) { rEff = r - c.rBar; c.rBar += p.rpeBase * (r - c.rBar); }
+    let delta = rEff + p.rpeGamma * V - c.Vprev;
+    const gl = p.rpeGamma * p.rpeLambda;
     let zz = 0; for (let q = 0; q < S.length; q++) { z[q] = gl * z[q] + xp[q]; zz += z[q] * z[q]; }
-    if (params.plasticity && p.rpeLr > 0) { const a = p.rpeLr * delta / (p.rpeEps + zz); for (let q = 0; q < S.length; q++) u[q] += a * z[q]; }
+    if (params.plasticity && p.rpeLr > 0) {
+      const doCS = c.grp && c.grp.length > 0 && p.critShare > 0; if (doCS) c.uOld.set(u);
+      const a = p.rpeLr * delta / (p.rpeEps + zz); for (let q = 0; q < S.length; q++) u[q] += a * z[q];
+      if (doCS) { const cs = Math.min(1, p.critShare), grps = c.grp, uOld = c.uOld;
+        for (let gIdx = 0; gIdx < grps.length; gIdx++) { const idx = grps[gIdx], nb = idx.length; let sumDu = 0;
+          for (let i = 0; i < nb; i++) sumDu += u[idx[i]] - uOld[idx[i]];
+          if (sumDu === 0) continue; const meanDu = sumDu / nb;
+          for (let i = 0; i < nb; i++) { const q = idx[i]; u[q] = uOld[q] + (1 - cs) * (u[q] - uOld[q]) + cs * meanDu; } } }
+    }
     for (let q = 0; q < S.length; q++) xp[q] = tr[S[q]] * k;
     let V2 = 0; for (let q = 0; q < S.length; q++) V2 += u[q] * xp[q];   // value of the current state after learning
+    if (vfOn && V2 < vf) V2 = vf;
+    if (p.rpeNorm > 0) { c.dVar += p.rpeNorm * (delta * delta - c.dVar); delta = delta / Math.sqrt(Math.max(1e-4, c.dVar)); }
     c.Vprev = V2; this.value = V2; this.delta = delta; this.lastDelta = delta; this.reward = r;
     return delta;
   }
@@ -1234,6 +2173,40 @@ class SpikingNet {
     const N = this.N, isP = this.isPlastic, w0 = this.w0, st = new Int32Array(N + 1), idx = [];
     for (let c = 0; c < N; c++) { st[c] = idx.length; for (let k = this.start[c], e = this.start[c + 1]; k < e; k++) if (isP[k] && w0[k] > 0) idx.push(k); }
     st[N] = idx.length; this.npStart = st; this.npIdx = Int32Array.from(idx);
+    if (this.glia && this.glia.nT > 1) {
+      const nT = this.glia.nT, pT = this.glia.postTerr, share = new Float32Array(N * nT), cnt = new Int32Array(nT);
+      for (let i = 0; i < N; i++) {
+        const a = st[i], e = st[i + 1]; if (e <= a) continue;
+        cnt.fill(0); let tot = 0;
+        for (let q = a; q < e; q++) { const tid = pT[this.posts[idx[q]]]; if (tid >= 0) { cnt[tid]++; tot++; } }
+        if (tot > 0) for (let t = 0; t < nT; t++) share[i * nT + t] = cnt[t] / tot;
+      }
+      this.npGliaShare = share;
+    } else if (this.p.grpPreNorm > 0) {
+      const g = this.g, o0 = g.nIn + g.nHid, nO = g.nOut, spec = currentEnv().spec, OUT = spec && spec.outputs ? spec.outputs : null;
+      const gMap = new Map(), oGrp = new Int32Array(nO);
+      for (let m = 0; m < nO; m++) {
+        const gn = OUT && OUT[m] && OUT[m].group ? OUT[m].group : 'out';
+        let id = gMap.get(gn); if (id == null) { id = gMap.size; gMap.set(gn, id); }
+        oGrp[m] = id;
+      }
+      if (gMap.size > 1) {
+        const cellOG = new Int32Array(N).fill(0), bestW = new Float32Array(N);
+        for (let k = 0; k < this.posts.length; k++) {
+          const a = this.pres[k], b = this.posts[k];
+          if (b >= o0) { const aw = Math.abs(w0[k]); if (aw > bestW[a]) { bestW[a] = aw; cellOG[a] = oGrp[b - o0]; } }
+        }
+        const nG = gMap.size, share = new Float32Array(N * nG), cnt = new Int32Array(nG);
+        for (let i = 0; i < N; i++) {
+          const a = st[i], e = st[i + 1]; if (e <= a) continue;
+          cnt.fill(0);
+          for (let q = a; q < e; q++) cnt[cellOG[this.posts[idx[q]]]]++;
+          const tot = e - a;
+          for (let gi = 0; gi < nG; gi++) share[i * nG + gi] = cnt[gi] / tot;
+        }
+        this.npOG = cellOG; this.npNG = nG; this.npShare = share;
+      }
+    }
   }
   trophicS() {                               // R73 trophic: per-cell 1 / (size factor of the cell's region), 1 for unscaled regions
     const N = this.N, f = new Float32Array(N).fill(1), R = this.g.regions, rg = this.g.region; if (R && rg) for (let i = 0; i < N; i++) { const r = R[rg[i]]; if (r && r.sizeF > 1) f[i] = 1 / r.sizeF; }
@@ -1253,7 +2226,28 @@ class SpikingNet {
   normPre(i) {                               // plastic outgoing weights of cell i sum to preNorm
     if (this.g.gran && this.g.gran[i] && params.granLr > 0) return;   // R83b: granule outputs are outside the presynaptic budget (cerebellar rule bounds them)
     if (!this.npStart) this.buildNp();
-    const ws = this.ws, wMax = params.wMax, st = this.npStart, idx = this.npIdx, a = st[i], e = st[i + 1]; let s = 0;
+    const ws = this.ws, wMax = params.wMax, st = this.npStart, idx = this.npIdx, a = st[i], e = st[i + 1];
+    if (this.npGliaShare && this.glia && this.glia.nT > 1 && !(this.p.gliaCorr > 0 && (!(this.p.gliaFlow > 0 || this.p.oppAct > 0) || this.glia.meanGate < 0.15))) {
+      const pst = this.posts, pT = this.glia.postTerr, nT = this.glia.nT, sh = this.npGliaShare, E = this.glia.E;
+      const basePN = this.p.preNorm * ((params.trophic & 1) ? (this.trF || this.trophicS())[i] : (params.trophic & 4) ? (this.trStr || this.trophicStr())[i] : 1);
+      for (let t = 0; t < nT; t++) {
+        const target = basePN * sh[i * nT + t] * E[t]; if (target <= 0) continue;
+        let s = 0; for (let q = a; q < e; q++) { const k = idx[q]; if (pT[pst[k]] === t) s += ws[k]; }
+        if (s > 1e-9) { const f = target / s; for (let q = a; q < e; q++) { const k = idx[q]; if (pT[pst[k]] === t) ws[k] = Math.min(wMax, ws[k] * f); } }
+      }
+      return;
+    }
+    if (this.npOG && this.npNG > 1) {
+      const pst = this.posts, og = this.npOG, nG = this.npNG, sh = this.npShare;
+      const basePN = this.p.preNorm * ((params.trophic & 1) ? (this.trF || this.trophicS())[i] : (params.trophic & 4) ? (this.trStr || this.trophicStr())[i] : 1);
+      for (let gi = 0; gi < nG; gi++) {
+        const target = basePN * sh[i * nG + gi]; if (target <= 0) continue;
+        let s = 0; for (let q = a; q < e; q++) { const k = idx[q]; if (og[pst[k]] === gi) s += ws[k]; }
+        if (s > 1e-9) { const f = target / s; for (let q = a; q < e; q++) { const k = idx[q]; if (og[pst[k]] === gi) ws[k] = Math.min(wMax, ws[k] * f); } }
+      }
+      return;
+    }
+    let s = 0;
     for (let q = a; q < e; q++) s += ws[idx[q]];
     if (s <= 0) return; let f = this.p.preNorm * ((params.trophic & 1) ? (this.trF || this.trophicS())[i] : (params.trophic & 4) ? (this.trStr || this.trophicStr())[i] : 1) / s;   // R73 trophic bit 1: a cell of a region grown f x larger has a 1/f outgoing budget (receivers share a fixed trophic supply)
     if (this.g.gran && this.g.gran[i] && params.granBud > 0) f *= params.granBud;   // R83 granBud: granule cells' plastic output budget x granBud (gentle addition to the prediction cells' input)
@@ -1288,7 +2282,13 @@ class SpikingNet {
   propagateRcv(spk, nSpk) {
     const start = this.start, posts = this.posts, ws = this.ws, syn = this.syn, toR = this.toRcv, isR = this.isRcv, sP = this.synP, R = this.rcv, p = this.p;
     let nR = 0;
-    if (this.synTgt) { const buf = this.synBuf, tg = this.synTgt; for (let s = 0; s < nSpk; s++) { const i = spk[s]; if (isR[i]) nR++;
+    if (this.attnCell) {
+      const aC = this.attnCell, isP = this.isPlastic;
+      if (this.synTgt) { const buf = this.synBuf, tg = this.synTgt; for (let s = 0; s < nSpk; s++) { const i = spk[s], g = aC[i]; if (isR[i]) nR++;
+        for (let k = start[i], e = start[i + 1]; k < e; k++) buf[tg[k]] += isP[k] ? ws[k] * g : ws[k]; } }
+      else for (let s = 0; s < nSpk; s++) { const i = spk[s], g = aC[i]; if (isR[i]) nR++;
+        for (let k = start[i], e = start[i + 1]; k < e; k++) { const j = posts[k], w = isP[k] ? ws[k] * g : ws[k]; if (toR[k]) sP[j] += w; else syn[j] += w; } }
+    } else if (this.synTgt) { const buf = this.synBuf, tg = this.synTgt; for (let s = 0; s < nSpk; s++) { const i = spk[s]; if (isR[i]) nR++;
       for (let k = start[i], e = start[i + 1]; k < e; k++) buf[tg[k]] += ws[k]; } }
     else for (let s = 0; s < nSpk; s++) { const i = spk[s]; if (isR[i]) nR++;
       for (let k = start[i], e = start[i + 1]; k < e; k++) { const j = posts[k]; if (toR[k]) sP[j] += ws[k]; else syn[j] += ws[k]; } }
@@ -1331,6 +2331,10 @@ class SpikingNet {
     const N = this.N, v = this.v, syn = this.syn, ext = this.ext, sp = this.spiked,
           th = this.thr || this.g.thresh, tr = this.trace, td = this.dtF ? this.td : params.traceDecay;   // (v15: own thresholds if adaptive)
     if (this.cg) this.chunkGateStep(syn, null);
+    if (this.mDel) {
+      const md = this.mDel, off = md.slot * N, buf = md.buf;
+      for (let i = 0; i < N; i++) { const d = buf[off + i]; if (d !== 0) { syn[i] += d; buf[off + i] = 0; } }
+    }
     const L = this.dtF ? this.L : params.leak, slow = this.g.slow, gl = this.dtF ? this.gl : this.g.leak;
     const spk = this.spk; let nSpk = 0;   // v11: list of this substep's spikes (ascending), for event-driven propagation
     for (let i = 0; i < N; i++) {
@@ -1345,10 +2349,55 @@ class SpikingNet {
     if ((params.sfa > 0 || params.stdU > 0) && !(params.fatGen > 0 && params.plasticity)) this.fatigue(spk, nSpk, syn, this.fDense ? null : this.mk);   // R81 firing fatigue (off by default)
     const start = this.start, posts = this.posts, ws = this.ws;
     if (this.rcv) this.propagateRcv(spk, nSpk);   // v13 receiver-pool mechanisms (off by default)
+    else if (this.mDel) {
+      const md = this.mDel, dInt = md.dInt, buf = md.buf, sl = md.slot, eta = this.p.myelinDelay > 0 ? this.p.myelinDelay : 0;
+      const aC = this.attnCell, isP = this.isPlastic;
+      if (aC) {
+        for (let s = 0; s < nSpk; s++) {
+          const i = spk[s], g = aC[i];
+          for (let k = start[i], e = start[i + 1]; k < e; k++) {
+            const d = dInt[k], w = isP[k] ? ws[k] * g : ws[k];
+            if (d <= 1) syn[posts[k]] += w;
+            else buf[((sl + d) & 15) * N + posts[k]] += w;
+          }
+        }
+      } else {
+        for (let s = 0; s < nSpk; s++) {
+          const i = spk[s];
+          for (let k = start[i], e = start[i + 1]; k < e; k++) {
+            const d = dInt[k];
+            if (d <= 1) syn[posts[k]] += ws[k];
+            else buf[((sl + d) & 15) * N + posts[k]] += ws[k];
+          }
+        }
+      }
+      if (eta > 0 && params.plasticity) {
+        const inS = this.inStart, inE = this.inEdges, pres = this.pres, isP = this.isPlastic, dF = md.dF, last = md.lastSpk, now = md.sub, maxD = md.maxD;
+        for (let s = 0; s < nSpk; s++) {
+          const j = spk[s];
+          for (let q = inS[j], e = inS[j + 1]; q < e; q++) {
+            const k = inE[q]; if (!isP[k]) continue;
+            const tPre = last[pres[k]]; if (tPre < 0) continue;
+            const err = now - (tPre + dF[k]);
+            if (err !== 0 && err >= -8 && err <= 8) {
+              const nd = clamp(dF[k] + eta * (err > 0 ? 1 : -1), 1, maxD);
+              dF[k] = nd; dInt[k] = Math.round(nd);
+            }
+          }
+        }
+      }
+      for (let s = 0; s < nSpk; s++) md.lastSpk[spk[s]] = md.sub;
+      md.slot = (sl + 1) & 15; md.sub++;
+    }
+    else if (this.attnCell) { const aC = this.attnCell, isP = this.isPlastic; for (let s = 0; s < nSpk; s++) { const i = spk[s], g = aC[i];
+      for (let k = start[i], e = start[i + 1]; k < e; k++) syn[posts[k]] += isP[k] ? ws[k] * g : ws[k];
+    } }
     else for (let s = 0; s < nSpk; s++) { const i = spk[s];
       for (let k = start[i], e = start[i + 1]; k < e; k++) syn[posts[k]] += ws[k];
     }
     if (this.rhList && params.plasticity) { const L = this.rhList, h = this.p.rcvHomeo, r0 = this.p.rcvRate, thr = this.thr; for (let q = 0; q < L.length; q++) { const i = L[q]; thr[i] += h * (sp[i] - r0); } }
+    if (this.outBias) { const ob = this.outBias, o0 = this.g.nIn + this.g.nHid, h = this.p.outHomeo, r0 = this.p.outHomeoRate;
+      for (let m = 0; m < ob.length; m++) { ob[m] = clamp(ob[m] + h * (r0 - sp[o0 + m]), -10, 10); syn[o0 + m] += ob[m]; } }
     if (this.hhList || this.riId) this.sparseStep(sp, spk, nSpk, null);   // R67
     if (this.dc) this.denseStep(sp, null);
     if (this.anList) { if (this.p.actNoise > 0) this.actNoiseStep(); if (this.p.actFb > 0 || this.p.outInh > 0) this.actLoop(sp); }   // v20 exploration noise of the action channels
@@ -1377,7 +2426,8 @@ class SpikingNet {
       if (this.trust && this.trustT >= 0 && this.trustT-- === 0) this.updateTrust();
     }
     for (let c = 0; c < this.nCh; c++) { const s = this.chSrc[c]; for (let q = 0; q < s.length; q++) this.chSpikes[c] += sp[s[q]]; }
-    if (this.learning || this.use) this.stdp();
+    if (this.univ) this.univSub(sp, spk, nSpk, null);
+    else if (this.learning || this.use || (this.glia && this.glia.gate && params.plasticity)) this.stdp();
   }
   buildEl(isEl) {                            // R66: outgoing / incoming eligibility synapses of every cell (CSR order), with the other end
     const N = this.N, st = this.start, P = this.posts, inS = this.inStart, inE = this.inEdges, pres = this.pres;
@@ -1389,7 +2439,7 @@ class SpikingNet {
   }
   stdp() {
     const N = this.N, sp = this.spiked, xPre = this.xPre, xPost = this.xPost, el = this.elig, use = this.use;
-    const learn = this.learning, pl = this.plastic, dE = this.dElig, dE2 = this.dElig2;
+    const learn = this.learning || !!(this.glia && this.glia.gate && params.plasticity), pl = this.plastic, dE = this.dElig, dE2 = this.dElig2;
     if (dE2 && !this.elig2) this.elig2 = new Float32Array(el.length); const el2 = this.elig2;
     const teach = !!this.teachTr && !(this.uni && this.eOn), spk = this.spk, nSpk = this.nSpk;   // v22 unified rule: eligibility traces kept (for dopamine-learning receivers)
     const lz = this.uni && this.eOn && learn, isEl = this.uni ? this.isE : this.isPlastic;   // v22 unified rule: LAZY eligibility decay (each trace is decayed when it is touched; same values, far fewer operations)
@@ -1478,6 +2528,7 @@ class SpikingNet {
         if (use) use[k] += x;
       }
     }
+    if (this.d2 && learn && !teach) this.d2Step();
     const dPre = this.dPre, dPost = this.dPost;
     if (this.fastE) return this.tracesFast();
     if (this.xLag && this.fast && !this.trNeedPre && !this.trNeedPost) {   // R65: only the lagged trace is read; the lag line keeps spike LISTS
@@ -1493,11 +2544,131 @@ class SpikingNet {
       for (let i = 0; i < N; i++) { const si = sp[i]; xPre[i] = xPre[i] * dPre + si; xPost[i] = xPost[i] * dPost + si; xL[i] = xL[i] * dPre + lb[o + i]; lb[o + i] = si; } this.lagPos = (this.lagPos + 1) % this.p.preLag; }
     else for (let i = 0; i < N; i++) { xPre[i] = xPre[i] * dPre + sp[i]; xPost[i] = xPost[i] * dPost + sp[i]; }
   }
+  // Independent progress signal from body displacement and local coactivity.
+  initProgLearn() {
+    const pl = this.uni ? this.eList : this.plastic;
+    const shuf = this.p.progShuffle > 0;
+    this.prog = {
+      history: new Float64Array(60),
+      elig: new Float32Array(pl.length),
+      dElig: Math.exp(-1 / Math.max(1, this.p.progTau || 40)),
+      signal: 0, ticks: 0, lastM: 0, lastEffM: 0, lastDw: 0,
+      pending: shuf ? new Float64Array(125) : null,
+      replay: shuf ? new Float64Array(125) : null,
+      rng: shuf ? mulberry32(0x51a7c3) : null,
+    };
+  }
+  // Allocate only when a developmental reset controller enrolls this channel.
+  initProgressMaturation() {
+    const count = this.ws.length;
+    this.progressMaturation = {
+      request: new Float32Array(count), bout: new Float32Array(count),
+      hits: new Uint8Array(count), evidence: new Float32Array(count),
+      maturity: new Float32Array(count), admitted: 0, promotions: 0,
+    };
+  }
+  resetProgressMaturation(k) {
+    const m = this.progressMaturation;
+    m.request[k] = m.bout[k] = m.hits[k] = m.evidence[k] = m.maturity[k] = 0;
+  }
+  retainYoungProgress(k, baseline, tick) {
+    const m = this.progressMaturation;
+    const requested = m.request[k];
+    m.request[k] = 0;
+    if (requested !== 0) {
+      const scale = Math.max(1, Math.abs(this.w0[k]));
+      m.bout[k] += Math.max(-1, Math.min(1, requested / scale));
+      m.hits[k]++;
+    }
+    // One bounded vote per 16 ticks. Opposite evidence cancels, and quiet windows decay.
+    if (tick % 16 === 0) {
+      const vote = m.hits[k] >= 3 && Math.abs(m.bout[k]) >= 0.01 ? Math.sign(m.bout[k]) : 0;
+      m.evidence[k] = 0.8 * m.evidence[k] + vote;
+      m.bout[k] = m.hits[k] = 0;
+      if (Math.abs(m.evidence[k]) >= 2.4 && m.maturity[k] < 1) {
+        m.maturity[k] += 0.25;
+        m.evidence[k] = 0;
+        m.promotions++;
+      }
+    }
+    const delta = requested * Math.min(1, this.p.progMature) * m.maturity[k];
+    const admitted = Math.max(-0.08, Math.min(0.08, delta));
+    if (admitted === 0) return baseline;
+    const weight = this.boundYoungProgress(k, baseline + admitted);
+    m.admitted += Math.abs(weight - baseline);
+    return weight;
+  }
+  boundYoungProgress(k, weight) {
+    return this.w0[k] < 0 ? Math.max(-params.wMax, Math.min(0, weight))
+      : Math.min(params.wMax, Math.max(0, weight));
+  }
+  progLearnStep(position, pl) {
+    const pr = this.prog;
+    const tick = pr.ticks++, i = (tick % 30) * 2;
+    const [x, y] = position;
+    if (tick >= 30) {
+      const motion = Math.hypot(x - pr.history[i], y - pr.history[i + 1]);
+      const deficit = Math.max(0, 1 - motion / (30 * 0.12));
+      pr.signal += 0.08 * (deficit - pr.signal);
+    }
+    pr.history[i] = x;
+    pr.history[i + 1] = y;
+    pr.lastM = pr.signal;
+    let effective = pr.signal;
+    if (pr.pending) {
+      const idx = tick % pr.pending.length;
+      if (idx === 0 && tick > 0) {
+        pr.replay.set(pr.pending);
+        for (let j = pr.replay.length - 1; j > 0; j--) {
+          const k = Math.floor(pr.rng() * (j + 1));
+          const value = pr.replay[j];
+          pr.replay[j] = pr.replay[k];
+          pr.replay[k] = value;
+        }
+      }
+      pr.pending[idx] = pr.signal;
+      effective = pr.replay[idx];
+    }
+    // Both arms allow the first block for the motion and eligibility traces to settle.
+    pr.lastEffM = tick < 125 ? 0 : effective;
+    const elig = pr.elig, pres = this.pres, posts = this.posts, pm = this.prunedMask;
+    const td = this.dtF ? this.td : params.traceDecay;
+    const tr = this.fastE ? this.trS : this.trace;
+    const scale = ((1 - td) * (this.fastE ? this.trG : 1)) ** 2;
+    const step = this.p.progLearn * pr.lastEffM, ws = this.ws;
+    const requests = this.progressMaturation?.request;
+    if (requests) requests.fill(0);
+    let delta = 0;
+    for (let q = 0; q < pl.length; q++) {
+      const k = pl[q];
+      if (pm && pm[k]) { elig[q] = 0; continue; }
+      elig[q] = pr.dElig * elig[q] + (tr[pres[k]] * tr[posts[k]]) * scale;
+      const old = ws[k];
+      if (step <= 0 || elig[q] <= 1e-6 || old === 0) continue;
+      ws[k] = Math.sign(old) * Math.max(0, Math.abs(old) - step * elig[q]);
+      const applied = ws[k] - old;
+      if (requests) requests[k] = applied;
+      delta += Math.abs(applied);
+    }
+    pr.lastDw = delta;
+    return delta;
+  }
   // Called once per tick by the Agent with this tick's reward events
   // (pos = good, e.g. food / correct; neg = bad, e.g. poison / wrong; bump = small pain, e.g. wall contact).
-  modulate(food, poison, bump, outcome) {
+  modulate(food, poison, bump, outcome, position) {
+    if (this.univ) { this.univTick(food, poison, bump, outcome); return; }
+    if (this.sensPrev) {
+      const ext = this.ext, prev = this.sensPrev, nIn = this.g.nIn; let diff = 0, mag = 0;
+      for (let i = 0; i < nIn; i++) { const x = ext[i]; diff += Math.abs(x - prev[i]); mag += Math.abs(x) + Math.abs(prev[i]); prev[i] = x; }
+      this.sensNovel = 0.95 * this.sensNovel + 0.05 * (diff / (1e-6 + mag));
+    }
+    if (this.glia) this.gliaTick();
     const mods = this.mods;
-    if (this.crit) {                         // v20: dopamine = reward prediction error (one global signal)
+    if (this.glia && this.p.rpe > 0) {
+      const ch = this.chs[0], rw = ch.gFood * food - ch.gPoison * poison - ch.gWall * bump, d = this.p.rpeGain * this.gliaCriticStep(rw, outcome);
+      if (this.ng && !this.ng.pred && (rw !== 0 || outcome)) this.needEvent(this.p.ngFail > 0 ? (outcome ? (rw > 0 ? 0 : 1) : (rw < 0 ? 1 : 0)) : Math.min(1, Math.max(0, -this.delta)));
+      for (let c = 0; c < this.nCh; c++) { mods[c] = mods[c] * this.dMods[c] + d; this.chSpikes[c] = 0; }
+    } else if (this.crit) {                         // v20: dopamine = reward prediction error (one global signal)
       const ch = this.chs[0], rw = ch.gFood * food - ch.gPoison * poison - ch.gWall * bump, d = this.p.rpeGain * this.criticStep(rw, outcome);
       if (this.ng && !this.ng.pred && (rw !== 0 || outcome)) this.needEvent(this.p.ngFail > 0 ? (outcome ? (rw > 0 ? 0 : 1) : (rw < 0 ? 1 : 0)) : Math.min(1, Math.max(0, -this.delta)));   // R40 ngFail: raw failure (no surprise needed)   // v28 need-growth: negative outcome RPE
       for (let c = 0; c < this.nCh; c++) { mods[c] = mods[c] * this.dMods[c] + d; this.chSpikes[c] = 0; }
@@ -1509,7 +2680,10 @@ class SpikingNet {
     }
     this.mod = mods[0]; this.dwSum = 0; this.tickNo++;
     if (this.stg && params.plasticity) this.stageStep();   // R65 staged maturation
+    if (this.dStr && params.plasticity) this.devStretchStep();   // Run 40 task-agnostic developmental resolution stretching
+    if (this.attnCell) this.attnWtaStep();   // Run 43 sensory salience WTA attention gate
     if (this.use && this.tickNo === this.pruning.tick) this.prune();
+    if (this.glia && this.glia.gate && params.plasticity) this.gliaGateStep(mods[0]);
     if (!this.learning || (this.teachTr && !(this.uni && this.eOn))) return;   // (teacher rule: the eligibility traces stay 0, so w += lr*M*0 changes nothing)
     const lr = this.p.lr, pl = this.uni ? this.eList : this.plastic, el = this.elig, ws = this.ws, w0 = this.w0, wMax = params.wMax, sc = this.synCh;
     const eT = this.eT, eS = this.eSub, eP = this.ePow, eP2 = this.ePow2, el2 = this.elig2, mx = el2 ? this.p.eligMix : 0, tro = this.ng ? this.ng.tro : null;
@@ -1520,7 +2694,73 @@ class SpikingNet {
     const fRR = params.fanRefR > 0 ? params.fanRefR : 0; if (fRR && (!this.lrFr || this.lrFRR !== fRR)) { const f = new Float32Array(this.N), ps = this.posts; for (let q = 0; q < pl.length; q++) f[ps[pl[q]]]++; for (let i = 0; i < this.N; i++) f[i] = f[i] > fRR ? fRR / f[i] : 1; this.lrFr = f; this.lrFRR = fRR; }
     if (!fRR && ((params.trophic & 16) || params.scaleInvariant > 0) && !this.lrF16) { const t = this.trF || this.trophicS(), n = new Float32Array(this.N), e1 = new Float32Array(this.N), ps = this.posts, pr = this.pres; for (let q = 0; q < pl.length; q++) { n[ps[pl[q]]]++; e1[ps[pl[q]]] += t[pr[pl[q]]]; } for (let i = 0; i < this.N; i++) n[i] = n[i] > 0 && e1[i] < n[i] ? e1[i] / n[i] : 1; this.lrF16 = n; }   // R74 trophic bit 16: reward-rule step x min(1, 1x-equivalent fan-in / fan-in) per receiver
     const lFr = fRR ? this.lrFr : ((params.trophic & 16) || params.scaleInvariant > 0) ? this.lrF16 : null, pst = this.posts, tFr = (params.trophic & 2) ? (this.trF || this.trophicS()) : null;
+    const d2Map = this.d2 ? this.d2.qToI : null, d2El = this.d2 ? this.d2.elig : null, d2G = this.d2 ? this.d2.gain : null;
+    const d2U = (d2Map && this.crit && this.crit.uMap) ? this.crit.u : null, d2UM = d2U ? this.crit.uMap : null;
+    const d2Gl = (d2Map && !d2U && this.glia) ? this.glia : null;
+    const d2Wc = d2U ? (this.p.wConsol > 0 ? this.p.wConsol : 8) : (d2Gl ? (this.p.gliaConsol > 0 ? this.p.gliaConsol : 8) : 0);
+    const useDiffB = (this.tsBuckets && this.tsBuckets.length) ? this.tsBuckets : (this.glia && this.glia.dwBuckets.length ? this.glia.dwBuckets : null);
     let s = 0;
+    if (useDiffB) {
+      const isGlB = useDiffB !== this.tsBuckets;
+      const tsDw = isGlB ? this.glia.dwRaw : this.tsDw; tsDw.fill(0);
+      for (let q = 0; q < pl.length; q++) {
+        const k = pl[q], m = mods[sc[k]]; if (m === 0) continue;
+        if (this.prunedMask && this.prunedMask[k]) continue;
+        let e = el[k]; if (eT) { const n = eS - eT[k]; eT[k] = eS; e = el[k] = n < 8192 ? e * eP[n] : 0; if (el2) el2[k] = n < 8192 ? el2[k] * eP2[n] : 0; }
+        if (el2) { let g = mx;
+          if (gm === 1) { const a = Math.abs(e); g = a > 1e-9 ? Math.min(1, Math.abs(el2[k]) / a) : 0; }
+          else if (gm === 2) g = gI;
+          e = (1 - g) * e + g * el2[k]; }
+        if (d2Map) {
+          const di = d2Map[q];
+          if (di >= 0) {
+            let av = 1;
+            if (d2U) { const ci = d2UM[this.pres[k]], uv = ci >= 0 ? d2U[ci] : 0; if (uv < 0) { const ku = d2Wc * uv; av = 1 - 1 / (1 + ku * ku); } else av = 0; }
+            else if (d2Gl) { const ci = d2Gl.cellStateTile[this.pres[k]], uv = ci >= 0 ? d2Gl.Val[ci] : 0; if (uv < 0) { const ku = d2Wc * uv; av = 1 - 1 / (1 + ku * ku); } else av = 0; }
+            if (av > 0) e = (1 - av) * e + av * (d2G[di] * d2El[di]);
+          }
+        }
+        const mmpGain = (isGlB && this.p.gliaReset > 0 && this.glia.mmp) ? (() => { const mS = this.glia.mmpEff || this.glia.mmp; const ci = this.glia.cellStateTile[this.pres[k]]; const mp = ci >= 0 ? mS[ci] : 0; return mp > 0.35 ? 1 + 2.0 * ((mp - 0.35) / 0.65) : 1; })() : 1;
+        tsDw[q] = (lFr ? lr * lFr[pst[k]] : lr) * (tFr ? tFr[this.pres[k]] : 1) * mmpGain * m * e;
+      }
+      const B = useDiffB, Ks = isGlB ? this.glia.dwK : this.tsK, effDw = isGlB ? this.glia.dwEff : this.tsEff, actJ = isGlB ? this.glia.dwAct : this.tsAct, actV = isGlB ? this.glia.dwActV : this.tsActV;
+      const dwP = (isGlB && this.glia.corr) ? this.glia.corr.dwPairIdx : null, pG = dwP ? this.glia.corr.pGate : null;
+      const gs = (isGlB && this.p.gliaSharp > 0) ? this.p.gliaSharp : 0;
+      const gTile = gs > 0 ? this.glia.cellStateTile : null, gValS = gs > 0 ? this.glia.Val : null;
+      effDw.set(tsDw);
+      for (let bi = 0; bi < B.length; bi++) {
+        const b = B[bi], nb = b.length, K = Ks[bi], bp = dwP ? dwP[bi] : null;
+        let na = 0;
+        for (let j = 0; j < nb; j++) { const dv = tsDw[b[j]]; if (dv !== 0) { actJ[na] = j; actV[na] = dv; na++; } }
+        if (na === 0) continue;
+        for (let i = 0; i < nb; i++) {
+          const row = i * nb;
+          let shI = 1;
+          if (gs > 0) { const ti = gTile[this.pres[pl[b[i]]]]; if (ti >= 0) { const kv = gs * gValS[ti]; shI = 1 / (1 + kv * kv); } }
+          let num = 0, den = 0;
+          for (let a = 0; a < na; a++) {
+            const aj = actJ[a];
+            let wK = K[row + aj];
+            if (aj !== i) {
+              if (bp) { const pid = bp[row + aj]; wK *= (pid >= 0 ? pG[pid] : (pid === -2 ? this.glia.meanGate : 0)); }
+              if (gs > 0) wK *= shI;
+            }
+            if (wK === 0) continue;
+            num += wK * actV[a]; den += wK;
+          }
+          effDw[b[i]] = den > 1 ? num / den : num;
+        }
+      }
+      for (let q = 0; q < pl.length; q++) {
+        const dw = effDw[q]; if (dw === 0) continue;
+        const k = pl[q], old = ws[k];
+        let w = old + dw;
+        if (w0[k] > 0) w = w < 0 ? 0 : w > wMax ? wMax : w;
+        else w = w > 0 ? 0 : w < -wMax ? -wMax : w;
+        ws[k] = w; s += Math.abs(w - old);
+        if (tro && w0[k] > 0 && w > old) tro[this.pres[k]] += w - old;
+      }
+    } else
     for (let q = 0; q < pl.length; q++) {
       const k = pl[q], m = mods[sc[k]]; if (m === 0) continue;
       if (this.prunedMask && this.prunedMask[k]) continue;   // pruned
@@ -1530,6 +2770,15 @@ class SpikingNet {
         if (gm === 1) { const a = Math.abs(e); g = a > 1e-9 ? Math.min(1, Math.abs(el2[k]) / a) : 0; }   // R35 gate 1: the synapse's own recency (fast/slow tag ratio)
         else if (gm === 2) g = gI;                                                                        // R35 gate 2: outcome timing (interval since the previous outcome)
         e = (1 - g) * e + g * el2[k]; }
+      if (d2Map) {
+        const di = d2Map[q];
+        if (di >= 0) {
+          let av = 1;
+          if (d2U) { const ci = d2UM[this.pres[k]], uv = ci >= 0 ? d2U[ci] : 0; if (uv < 0) { const ku = d2Wc * uv; av = 1 - 1 / (1 + ku * ku); } else av = 0; }
+          else if (d2Gl) { const ci = d2Gl.cellStateTile[this.pres[k]], uv = ci >= 0 ? d2Gl.Val[ci] : 0; if (uv < 0) { const ku = d2Wc * uv; av = 1 - 1 / (1 + ku * ku); } else av = 0; }
+          if (av > 0) e = (1 - av) * e + av * (d2G[di] * d2El[di]);
+        }
+      }
       let w = old + (lFr ? lr * lFr[pst[k]] : lr) * (tFr ? tFr[this.pres[k]] : 1) * m * e;   // (R73 trophic bit 2)
       if (w0[k] > 0) w = w < 0 ? 0 : w > wMax ? wMax : w;    // sign preserved
       else w = w > 0 ? 0 : w < -wMax ? -wMax : w;
@@ -1540,6 +2789,32 @@ class SpikingNet {
     // eligUse at every outcome event, so the credit of one choice does not spill into the next trial's outcome.
     if (outcome && this.p.eligUse > 0) { const f = 1 - this.p.eligUse;
       for (let q = 0; q < pl.length; q++) { const k = pl[q]; if (eT) { const n = eS - eT[k]; eT[k] = eS; el[k] = n < 8192 ? el[k] * eP[n] : 0; if (el2) el2[k] = n < 8192 ? el2[k] * eP2[n] : 0; } el[k] *= f; if (el2) el2[k] *= f; } }
+    if (this.prog && position) s += this.progLearnStep(position, pl);
+    if (this.p.wAnchor > 0) {
+      const anc = this.p.wAnchor, xP = this.xPre, gP = this.fastE ? this.pG : 1, pr = this.pres;
+      const wc = this.p.wConsol > 0 && this.crit && this.crit.uMap ? this.p.wConsol : 0;
+      const uMap = wc ? this.crit.uMap : null, u = wc ? this.crit.u : null;
+      const gWc = !wc && this.glia && this.p.gliaConsol > 0 ? this.p.gliaConsol : 0;
+      const gMap = gWc || (this.glia && this.p.gliaReset > 0) ? this.glia.cellStateTile : null, gVal = gWc ? this.glia.Val : null;
+      const gMmp = this.glia && this.p.gliaReset > 0 ? (this.glia.mmpEff || this.glia.mmp) : null;
+      for (let q = 0; q < pl.length; q++) {
+        const k = pl[q]; if (this.prunedMask && this.prunedMask[k]) continue;
+        const pre = pr[k], x = xP[pre] * gP; if (x <= 1e-4) continue;
+        let ea = anc;
+        if (wc) { const ci = uMap[pre]; if (ci >= 0) { const ku = wc * u[ci]; ea = anc / (1 + ku * ku); } }
+        else if (gWc || gMmp) {
+          const ci = gMap[pre];
+          if (ci >= 0) {
+            const mpRaw = gMmp ? gMmp[ci] : 0;
+            const mp = mpRaw > 0.35 ? (mpRaw - 0.35) / 0.65 : 0;
+            if (gWc) { const ku = gWc * (1 - mp) * gVal[ci]; ea = anc / (1 + ku * ku); }
+            if (mp > 0) ea *= (1 + 20 * mp);
+          }
+        }
+        const old = ws[k], w = old + Math.min(1, ea * x) * (w0[k] - old);
+        ws[k] = w; s += Math.abs(w - old);
+      }
+    }
     if (this.p.preNorm > 0 && s > 0) { if (!this.npStart) this.buildNp(); for (let i = 0; i < this.N; i++) if (this.npStart[i + 1] > this.npStart[i]) this.normPre(i); }   // v20: competition between targets
     // R72 postCap (global param, 0/undefined = off): postsynaptic scaling. preNorm gives every presynaptic cell the same outgoing budget, so a
     // receiver's plastic total grows with the number of cells projecting to it (a 4x cortex: ~5x the corticostriatal weight, R72). With postCap > 0
@@ -1557,7 +2832,950 @@ class SpikingNet {
   }
   // Total |w - w_genome| over all synapses: how far learning has moved this brain.
   drift() { let s = 0; for (let k = 0; k < this.ws.length; k++) s += Math.abs(this.ws[k] - this.w0[k]); return s; }
+  structDrift() { const wS = this.wStruct || this.ws; let s = 0; for (let k = 0; k < wS.length; k++) s += Math.abs(wS[k] - this.w0[k]); return s; }
   // Smoothed firing rate of a neuron in [0,1] (spikes per substep)
   rate(i) { const td = this.dtF ? this.td : params.traceDecay; return this.fastE ? this.trS[i] * this.trG * (1 - td) : this.trace[i] * (1 - td); }
+
+  // ---- Compact Universal Local Lifetime Learning & Self-Regulation v2 (pl.univLearn > 0; 0 = off, bit-identical) ----
+  //   L1: Safety-window intrinsic threshold homeostasis + local rMin tonic baseline suppression + soft-bounded plasticity (0 hard clips)
+  //   L2: Dendritic NMDA persistence (Stage-1B) + correlated push-pull OU exploration + centered dual-trace covariance eligibility
+  //   L3: Scale-invariant TD(lambda) critic + local RPE-RMS actor normalization + LC-NE surprise arousal gate
+  //   L4: Slow multiplicative metabolic budget maintenance + feedback-stabilized Stage-2 dendritic spine rewiring
+  initUniv() {
+    const g = this.g, N = this.N, nIn = g.nIn, o0 = nIn + g.nHid, nOut = g.nOut;
+    const meta = g.univMeta || {};
+    const ur = Object.assign({}, UNIV_RULES, meta.ur || {}, g.univRules || {});
+    if (!this.thr) this.thr = Float32Array.from(g.thresh);
+    const thr0 = Float32Array.from(this.thr);
+
+    // Discover plastic excitatory edges, presynaptic associative cells, and postsynaptic interface cells purely from local graph
+    const plAll = this.plastic, plK = [], isAssoc = new Uint8Array(N), isIface = new Uint8Array(N);
+    const kIn = new Int32Array(N);
+    for (let q = 0; q < plAll.length; q++) {
+      const k = plAll[q];
+      if (!(this.w0[k] > 0)) continue;
+      plK.push(k);
+      isAssoc[this.pres[k]] = 1;
+      isIface[this.posts[k]] = 1;
+      kIn[this.posts[k]]++;
+    }
+    const assocList = [], ifaceList = [];
+    for (let i = 0; i < N; i++) {
+      if (isAssoc[i]) assocList.push(i);
+      if (isIface[i]) ifaceList.push(i);
+    }
+    // Map each interface cell to its downstream output m and local Dale sign (+1 excitatory, -1 inhibitory) purely from outgoing edges
+    const outOf = new Int16Array(N).fill(-1), outSign = new Int8Array(N);
+    for (let idx = 0; idx < ifaceList.length; idx++) {
+      const j = ifaceList[idx];
+      let bestM = -1, bestAbs = 0, bestS = 0;
+      for (let k = this.start[j], e = this.start[j + 1]; k < e; k++) {
+        const b = this.posts[k];
+        if (b >= o0 && b < o0 + nOut) {
+          const aw = Math.abs(this.w0[k]);
+          if (aw > bestAbs) { bestAbs = aw; bestM = b - o0; bestS = this.w0[k] > 0 ? 1 : -1; }
+        }
+      }
+      outOf[j] = bestM;
+      outSign[j] = bestS;
+    }
+
+    const nPl = plK.length, pl = Int32Array.from(plK);
+    const w0K = new Float32Array(nPl), wMaxK = new Float32Array(nPl), wMinK = new Float32Array(nPl);
+    const scaleOf = new Float32Array(N), capHi = new Float32Array(N), capLo = new Float32Array(N);
+    const wSum0 = new Float64Array(N);
+    for (let q = 0; q < nPl; q++) {
+      const k = pl[q], j = this.posts[k], w0 = this.w0[k];
+      w0K[q] = w0;
+      // Scale-invariant soft ceiling: allows rare specialist conjunctive/memory detectors to express full motor gain at large N
+      const scaleHeadroom = Math.max(18.0, 18.0 * Math.sqrt(Math.max(1, kIn[j] / 48)));
+      wMaxK[q] = Math.min(params.wMax || 30, scaleHeadroom * w0);
+      wMinK[q] = 0.02 * w0;
+      wSum0[j] += w0;
+    }
+    for (let idx = 0; idx < ifaceList.length; idx++) {
+      const j = ifaceList[idx];
+      scaleOf[j] = 32 / Math.max(1, kIn[j]);
+      // Balanced homeostatic postsynaptic weight budget: wide enough for full sprint/braking, tight enough to prevent Beyblade wheel lock & dead WTA arms!
+      capHi[j] = 2.0 * Math.max(1, wSum0[j]);
+      capLo[j] = 0.45 * Math.max(1, wSum0[j]);
+    }
+
+    // Deterministic per-growth RNG seed derived purely from local birth weights
+    let hSeed = (0x9e3779b9 ^ Math.imul(N, 2654435761) ^ Math.imul(nPl, 2246822519)) >>> 0;
+    for (let q = 0; q < nPl; q += Math.max(1, (nPl / 32) | 0)) {
+      hSeed = (Math.imul(hSeed ^ Math.round(w0K[q] * 1e5), 0x85ebca6b)) >>> 0;
+    }
+
+    const nA = assocList.length;
+    const assocIdx = new Int32Array(N).fill(-1);
+    for (let a = 0; a < nA; a++) assocIdx[assocList[a]] = a;
+
+    // Group plastic edges by receiver j (for fast eligibility/budget) and by presynaptic associative cell a (for rewiring reset)
+    const recStart = new Int32Array(ifaceList.length + 1);
+    const ifaceIdx = new Int32Array(N).fill(-1);
+    for (let r = 0; r < ifaceList.length; r++) ifaceIdx[ifaceList[r]] = r;
+    for (let q = 0; q < nPl; q++) recStart[ifaceIdx[this.posts[pl[q]]] + 1]++;
+    for (let r = 0; r < ifaceList.length; r++) recStart[r + 1] += recStart[r];
+    const recFill = recStart.slice(0, ifaceList.length), recQ = new Int32Array(nPl);
+    for (let q = 0; q < nPl; q++) recQ[recFill[ifaceIdx[this.posts[pl[q]]]]++] = q;
+
+    const preStart = new Int32Array(nA + 1);
+    for (let q = 0; q < nPl; q++) preStart[assocIdx[this.pres[pl[q]]] + 1]++;
+    for (let a = 0; a < nA; a++) preStart[a + 1] += preStart[a];
+    const preFill = preStart.slice(0, nA), preQ = new Int32Array(nPl);
+    for (let q = 0; q < nPl; q++) preQ[preFill[assocIdx[this.pres[pl[q]]]]++] = q;
+
+    // Stage-1B dendritic NMDA persistence tables (purely local to each Stage-1B cell's own afferent sensor)
+    const stage1A = meta.stage1A ? Int32Array.from(meta.stage1A) : new Int32Array(0);
+    const stage1B = meta.stage1B ? Int32Array.from(meta.stage1B) : new Int32Array(0);
+    const s1bSens = meta.s1bSens ? Int32Array.from(meta.s1bSens) : new Int32Array(0);
+    const s1bDecay = meta.s1bDecay ? Float32Array.from(meta.s1bDecay) : new Float32Array(0);
+    const s1bIdxOf = new Int32Array(N).fill(-1);
+    const slowFloorDec = Math.exp(-1.0 / 125.0), slowGateDec = Math.exp(-1.0 / 65.0);
+    for (let b = 0; b < stage1B.length; b++) {
+      const id = stage1B[b];
+      s1bIdxOf[id] = b;
+      // Extend slow-tier dendritic NMDA persistence to cover ~125-tick behavioral delays (still cleared cleanly on trial outcome!)
+      if (s1bDecay[b] > slowGateDec && s1bDecay[b] < slowFloorDec) s1bDecay[b] = slowFloorDec;
+      // Keep Stage-1B threshold calibrated at V_THRESH so NMDA plateaus fire at normal biological rates (~0.18) without hijacking motors
+      this.thr[id] = V_THRESH;
+      thr0[id] = V_THRESH;
+    }
+    const s1Sens = meta.s1Sens ? Int32Array.from(meta.s1Sens) : new Int32Array(N).fill(-1);
+    const isS2And = meta.isS2And ? Uint8Array.from(meta.isS2And) : new Uint8Array(N);
+    const sensToS1B = Array.from({ length: nIn }, () => []);
+    for (let i = 0; i < stage1B.length; i++) {
+      const s = s1bSens[i];
+      if (s >= 0 && s < nIn) sensToS1B[s].push(i);
+    }
+
+    // Stage-2 feedback-stabilized dendritic spine rewiring tables
+    const s2AndCells = meta.s2AndCells ? Int32Array.from(meta.s2AndCells) : new Int32Array(0);
+    const nS2 = s2AndCells.length;
+    const s2CurA = meta.s2PreA ? Int32Array.from(meta.s2PreA) : new Int32Array(nS2).fill(-1);
+    const s2CurB = meta.s2PreB ? Int32Array.from(meta.s2PreB) : new Int32Array(nS2).fill(-1);
+    const s2EdgeA = new Int32Array(nS2).fill(-1);
+    const s2EdgeB = new Int32Array(nS2).fill(-1);
+    const s2Born = new Int32Array(nS2);
+    const s2Owned = new Set();
+    const isS1B = new Uint8Array(N);
+    for (let i = 0; i < stage1B.length; i++) isS1B[stage1B[i]] = 1;
+    const pairKey = (a, b) => {
+      const sa = s1Sens[a] >= 0 ? s1Sens[a] : a, sb = s1Sens[b] >= 0 ? s1Sens[b] : b;
+      const aWM = isS1B[a] ? 1 : 0, bWM = isS1B[b] ? 1 : 0;
+      if (aWM !== bWM) {
+        const wS = aWM ? sa : sb, fS = aWM ? sb : sa;
+        return (wS * 2048 + fS) * 2 + 1; // ordered (WM_wS x Fast_fS)
+      }
+      const lo = sa < sb ? sa : sb, hi = sa < sb ? sb : sa;
+      return (lo * 2048 + hi) * 2;
+    };
+    const findEdge = (pre, post) => {
+      if (pre < 0 || pre >= N) return -1;
+      for (let k = this.start[pre], e = this.start[pre + 1]; k < e; k++) if (this.posts[k] === post) return k;
+      return -1;
+    };
+    // Unified NMDA Apical-Basal Coincidence table for ALL Stage-2 AND cells (birth + dynamically rewired!)
+    // Replaces narrow +-1-substep leak=0.45 needle-eye with biological apical-basal NMDA coincidence:
+    //   - Stage-1B partner: gated directly by partner's sustained dendritic NMDA plateau (nmda > 0.28)
+    //   - Stage-1A partner: gated by partner's ~50ms glutamate cleft trace (gFast > 0.05)
+    //   0.000 false positives when either parent is silent, crisp 1-to-1 gated firing when both co-occur!
+    const s2Out = Array.from({ length: N }, () => []); // each entry: [dst, partnerPre]
+    const s2PairCnt = new Map();
+    for (let i = 0; i < nS2; i++) {
+      const dst = s2AndCells[i], a = s2CurA[i], b = s2CurB[i];
+      s2EdgeA[i] = findEdge(a, dst);
+      s2EdgeB[i] = findEdge(b, dst);
+      if (s2EdgeA[i] >= 0) { this.ws[s2EdgeA[i]] = 0; s2EdgeA[i] = -1; }
+      if (s2EdgeB[i] >= 0) { this.ws[s2EdgeB[i]] = 0; s2EdgeB[i] = -1; }
+      this.g.leak[dst] = 0.88;
+      if (this.lkC) this.lkC[dst] = 0.88;
+      this.thr[dst] = -52.2;
+      thr0[dst] = -52.2;
+      if (a >= 0 && b >= 0) {
+        const pk = pairKey(a, b);
+        s2Owned.add(pk);
+        s2PairCnt.set(pk, (s2PairCnt.get(pk) || 0) + 1);
+        s2Out[a].push(dst, b);
+        s2Out[b].push(dst, a);
+      }
+    }
+    // Biological silent-synapse birth hierarchy at D1/D2: direct sensory pathways (Stage-1A/1B = 1.0x) give clean linear steering at birth,
+    // while cortical Stage-2 conjunctive interneurons start quiet (0.65x) with full LTP headroom so untrained pairs never drown linear reflexes!
+    wSum0.fill(0);
+    for (let q = 0; q < nPl; q++) {
+      const k = pl[q], pre = this.pres[k], j = this.posts[k];
+      const m = isS2And[pre] ? 0.65 : 1.0;
+      if (m !== 1.0) {
+        this.ws[k] *= m; w0K[q] *= m; wMinK[q] *= m;
+        const s2Head = Math.max(28.0, 28.0 * Math.sqrt(Math.max(1, kIn[j] / 48)));
+        wMaxK[q] = Math.min(params.wMax || 30, w0K[q] * s2Head);
+      }
+      wSum0[j] += w0K[q];
+    }
+    for (let idx = 0; idx < ifaceList.length; idx++) {
+      const j = ifaceList[idx];
+      capHi[j] = 2.0 * Math.max(1, wSum0[j]);
+      capLo[j] = 0.45 * Math.max(1, wSum0[j]);
+    }
+
+    this.univ = {
+      ur, pl, nPl, w0K, wMaxK, wMinK, scaleOf, capHi, capLo, thr0,
+      assocList: Int32Array.from(assocList), assocIdx, nA,
+      ifaceList: Int32Array.from(ifaceList), outOf, outSign,
+      recStart, recQ, preStart, preQ,
+      stage1A, stage1B, s1bSens, s1bDecay, s1bIdxOf, s1Sens, isS1B, isS2And, sensToS1B,
+      nmda: new Float32Array(stage1B.length),
+      s1bHit: new Uint16Array(stage1B.length),
+      s1bPrevH: new Uint8Array(stage1B.length),
+      s1bConsecLatch: new Uint8Array(stage1B.length),
+      s1bVerifiedWM: new Uint8Array(stage1B.length),
+      s1bLive: new Uint8Array(stage1B.length),
+      s1bDelayTicks: new Float32Array(stage1B.length),
+      s1bLiveTicks: new Float32Array(stage1B.length),
+      s1bDelEv: new Float32Array(stage1B.length),
+      s1bLivEv: new Float32Array(stage1B.length),
+      s1bDelHits: new Uint16Array(stage1B.length),
+      gFast: new Float32Array(N),
+      s2AndCells, nS2, s2CurA, s2CurB, s2EdgeA, s2EdgeB, s2Born, s2Owned, s2PairCnt,
+      s2IsTrueWM: new Uint8Array(nS2),
+      isTrueWMCell: new Uint8Array(N),
+      s2LastSpk: new Int32Array(nS2),
+      s2IdxOf: (() => { const m = new Int32Array(N).fill(-1); for (let i = 0; i < nS2; i++) m[s2AndCells[i]] = i; return m; })(),
+      s2Out, s2Rewired: 0,
+      pfcFrac: 0, pfcWmBoost: 0, pfcWmCount: 0,
+      candA: new Int32Array(24), candB: new Int32Array(24), candN: 0, candPtr: 0,
+      pairKey,
+      cnt: new Uint16Array(N), ns: 0,
+      rSlow: new Float32Array(N).fill(0.06),
+      rMed: new Float32Array(N).fill(0.06),
+      rMin: new Float32Array(N),
+      pEv: new Float32Array(N).fill(0.20),
+      sensFlowEma: 0.05,
+      rOutSlow: new Float32Array(Math.max(1, nOut)).fill(0.14),
+      extOut: new Float32Array(Math.max(1, nOut)).fill(-1),
+      rFast: new Float32Array(N).fill(0.12),
+      dNetSlow: new Float32Array(Math.max(1, nOut)),
+      dNetVar: new Float32Array(Math.max(1, nOut)).fill(0.002),
+      d1Sum: new Float32Array(Math.max(1, nOut)),
+      d2Sum: new Float32Array(Math.max(1, nOut)),
+      d1Cnt: new Uint16Array(Math.max(1, nOut)),
+      d2Cnt: new Uint16Array(Math.max(1, nOut)),
+      devBuf: new Float32Array(ifaceList.length),
+      xPre: new Float32Array(N),
+      xCrit: new Float32Array(nA),
+      xCritPrev: new Float32Array(nA),
+      u: new Float32Array(nA),
+      z: new Float32Array(nA),
+      u0: 0, z0: 0, prevBump: 0,
+      eFast: new Float32Array(nPl),
+      eSlow: new Float32Array(nPl),
+      gMean: new Float32Array(nPl),
+      gAbs: new Float32Array(nPl),
+      xi: new Float32Array(Math.max(1, nOut)),
+      rng: mulberry32(hSeed),
+      Vprev: 0, dFast: 0.1, dSlow: 0.1, rMag: 1.0, rSeen: 0, rFreq: 0.01, arousal: 1, noiseArouse: 1,
+      hardClips: 0, nanCount: 0, updates: 0,
+      dE1: 0.55, dE2: Math.exp(-1 / 24), rhoXi: Math.exp(-1 / 7),
+    };
+    for (let r = 0; r < ifaceList.length; r++) {
+      const m = outOf[ifaceList[r]], s = outSign[ifaceList[r]];
+      if (m >= 0) { if (s > 0) this.univ.d1Cnt[m]++; else if (s < 0) this.univ.d2Cnt[m]++; }
+    }
+    this.value = 0; this.delta = 0; this.lastDelta = 0; this.reward = 0;
+  }
+
+  univSub(sp, spk, nSpk, mk) {
+    const U = this.univ, cnt = U.cnt, syn = this.syn, nIn = this.g.nIn;
+    const o0 = this.g.nIn + this.g.nHid, nOut = this.g.nOut;
+    U.ns++;
+    const sensToS1B = U.sensToS1B, s1bHit = U.s1bHit, s2Out = U.s2Out, gFast = U.gFast;
+    const extOut = U.extOut, iface = U.ifaceList, outOf = U.outOf, outSign = U.outSign;
+    // Decay local ~50ms NMDA glutamate cleft trace across Stage-1A cells
+    const s1A = U.stage1A, s1B = U.stage1B, s1bIdxOf = U.s1bIdxOf, nmda = U.nmda;
+    for (let q = 0; q < s1A.length; q++) { const id = s1A[q]; if (gFast[id] > 1e-4) gFast[id] *= 0.86; else gFast[id] = 0; }
+    for (let s = 0; s < nSpk; s++) {
+      const i = spk[s];
+      cnt[i]++;
+      gFast[i] += 0.25 * (1.0 - gFast[i]);
+      // Local dendritic glutamate arrival count on Stage-1B NMDA cells (for Mg2+ burst-threshold gating!)
+      if (i < nIn) {
+        const list = sensToS1B[i];
+        for (let q = 0; q < list.length; q++) s1bHit[list[q]]++;
+      }
+      // Basal-ganglia GPi pure lateral WTA inhibition on phasic choice outputs (extOut <= 1.0):
+      // cleanly suppresses competing runner-up arms with ZERO runaway self-excitation latch!
+      // (Zero effect on tonic continuous motors where extOut > 1.0!)
+      if (i >= o0 && nOut >= 2) {
+        const m = i - o0;
+        if (extOut[m] >= 0 && extOut[m] <= 1.0) {
+          for (let k = 0; k < nOut; k++) {
+            if (k !== m && extOut[k] <= 1.0) {
+              syn[o0 + k] -= 5.8;
+              if (mk) mk[o0 + k] = 1;
+            }
+          }
+          for (let idx = 0; idx < iface.length; idx++) {
+            const j = iface[idx], jm = outOf[j];
+            if (jm >= 0 && extOut[jm] <= 1.0) {
+              const fb = jm === m ? (1.6 * outSign[j]) : (-1.6 * outSign[j]);
+              syn[j] += fb;
+              if (mk) mk[j] = 1;
+            }
+          }
+        }
+      }
+      // Biophysical NMDA apical-basal coincidence gating (Jahr & Stevens 1990 / Larkum 2013):
+      //   - Fast Stage-1A spike gated by Stage-1B partner's dendritic NMDA plateau (nmda > 0.28) -> crisp 1-to-1 WM-gated transmission
+      //   - Pair of fast Stage-1A cells coinciding within ~50ms glutamate trace (gFast > 0.05) -> crisp sensory conjunction
+      //   - Pair of Stage-1B WM cells both in active NMDA plateau -> crisp WM-WM conjunction
+      const dList = s2Out[i];
+      if (dList.length) {
+        const ib = s1bIdxOf[i];
+        for (let q = 0; q < dList.length; q += 2) {
+          const dst = dList[q], partner = dList[q + 1], pb = s1bIdxOf[partner];
+          if (pb >= 0) {
+            if (nmda[pb] > 0.28 && (ib < 0 || nmda[ib] > 0.28)) {
+              syn[dst] += 18.0;
+              if (mk) mk[dst] = 1;
+            }
+          } else if (ib < 0 && gFast[partner] > 0.05) {
+            syn[dst] += 16.0;
+            if (mk) mk[dst] = 1;
+          }
+        }
+      }
+      // Rule L2d: Miller-Cohen Prefrontal Top-Down Executive Gating (presynaptic GABA_B inhibition of un-gated reflexes during active WM delay)
+      if (U.pfcFrac > 0.01) {
+        const aIdx = U.assocIdx[i];
+        if (aIdx >= 0) {
+          const preStart = U.preStart, preQ = U.preQ, pl = U.pl, posts = this.posts, ws = this.ws;
+          if (U.isTrueWMCell[i]) {
+            const wb = U.pfcWmBoost;
+            if (wb > 0) {
+              for (let p = preStart[aIdx], pe = preStart[aIdx + 1]; p < pe; p++) {
+                const k = pl[preQ[p]], j = posts[k];
+                syn[j] += wb * ws[k];
+                if (mk) mk[j] = 1;
+              }
+            }
+          } else {
+            const inh = 0.86 * U.pfcFrac;
+            for (let p = preStart[aIdx], pe = preStart[aIdx + 1]; p < pe; p++) {
+              const k = pl[preQ[p]], j = posts[k];
+              syn[j] -= inh * ws[k];
+              if (mk) mk[j] = 1;
+            }
+          }
+        }
+      }
+    }
+    // Rule L2a: Local Stage-1B dendritic NMDA plateau current (Mg2+ burst-gated, calibrated rate ~0.18 across 10-180 tick delays!)
+    for (let b = 0; b < s1B.length; b++) {
+      const nm = nmda[b];
+      if (nm > 0.28) {
+        const cell = s1B[b];
+        syn[cell] += 3.8 * nm;
+        if (mk) mk[cell] = 1;
+      }
+    }
+    // Rule L2b: Correlated push-pull OU exploration on each motor's local E/I interface
+    const xi = U.xi;
+    for (let idx = 0; idx < iface.length; idx++) {
+      const j = iface[idx], m = outOf[j];
+      if (m >= 0) {
+        const cur = outSign[j] * xi[m];
+        if (cur !== 0) { syn[j] += cur; if (mk) mk[j] = 1; }
+      }
+    }
+  }
+
+  univTick(food, poison, bump, outcome) {
+    const U = this.univ, ur = U.ur, ns = U.ns || 1;
+    U.ns = 0;
+    const cnt = U.cnt, rSlow = U.rSlow, rMin = U.rMin, rFast = U.rFast, xPre = U.xPre;
+    const assoc = U.assocList, nA = U.nA, xCrit = U.xCrit, xCritPrev = U.xCritPrev;
+    const iface = U.ifaceList, dev = U.devBuf, isS2And = U.isS2And;
+
+    // 1. Update local Stage-1B dendritic NMDA plateau states with strict Mg2+ burst gating:
+    //    Sustained high-frequency bursts (hits >= 2/tick over >= 2 ticks, e.g. crisp cues) cross 0.42 plateau threshold;
+    //    brief 1-tick glimpses (0.32 < 0.42) or weak single-spike rays (hits <= 1) decay cleanly -> ZERO visual ghosts on Bug/MultiCue!
+    const s1b = U.stage1B, s1bHit = U.s1bHit, s1bLive = U.s1bLive, nmda = U.nmda, s1bDecay = U.s1bDecay;
+    const s1bDelayTicks = U.s1bDelayTicks, s1bLiveTicks = U.s1bLiveTicks, slowGateDec = Math.exp(-1.0 / 65.0);
+    const s1bPrevH = U.s1bPrevH, s1bConsecLatch = U.s1bConsecLatch, s1bVerifiedWM = U.s1bVerifiedWM;
+    const s1bDelEv = U.s1bDelEv, s1bLivEv = U.s1bLivEv, s1bDelHits = U.s1bDelHits;
+    const hasPrimEv = (food !== 0 || poison !== 0 || !!outcome);
+    let activeTrueDelay = false;
+    for (let b = 0; b < s1b.length; b++) {
+      const h = s1bHit[b];
+      s1bHit[b] = 0;
+      s1bDelayTicks[b] *= 0.998;
+      s1bLiveTicks[b] *= 0.998;
+      if (h >= 2) {
+        s1bPrevH[b] = Math.min(255, s1bPrevH[b] + 1);
+        if (s1bPrevH[b] >= 2) s1bConsecLatch[b] = 1;
+        s1bLive[b] = 1;
+        s1bLiveTicks[b] += 1.0;
+        nmda[b] += 0.36 * (1.0 - nmda[b]);
+      } else {
+        s1bPrevH[b] = 0;
+        s1bLive[b] = h === 1 ? 1 : 0;
+        if (h === 1) s1bLiveTicks[b] += 1.0;
+        else if (nmda[b] > 0.28 && s1bDecay[b] > slowGateDec) {
+          if (s1bConsecLatch[b]) s1bDelayTicks[b] += 1.0;
+          else s1bDelayTicks[b] *= 0.85;
+        }
+        let nm = nmda[b] * s1bDecay[b];
+        if (nm < 1e-4) nm = 0;
+        nmda[b] = nm;
+        if (nm < 0.28) s1bConsecLatch[b] = 0;
+      }
+      // Strictly local PBWM dopamine-reinforced WM verification with divisive lateral competition (O'Reilly & Frank 2006):
+      // Only recruits PFC executive gating when sparse off-stimulus NMDA delays (1..3 cues) reliably predict primary outcomes!
+    }
+    let nDelNow = 0;
+    if (hasPrimEv) {
+      for (let b = 0; b < s1b.length; b++) {
+        if (s1bDecay[b] > slowGateDec && !s1bLive[b] && s1bConsecLatch[b] && nmda[b] > 0.28) nDelNow++;
+      }
+    }
+    const delShare = nDelNow > 0 ? (1.0 / nDelNow) : 0.0;
+    for (let b = 0; b < s1b.length; b++) {
+      if (s1bDecay[b] > slowGateDec) {
+        if (hasPrimEv) {
+          const isDel = (!s1bLive[b] && s1bConsecLatch[b] && nmda[b] > 0.28);
+          const inDel = isDel ? delShare : 0.0;
+          const inLiv = s1bLive[b] ? 1.0 : 0.0;
+          s1bDelEv[b] += 0.08 * (inDel - s1bDelEv[b]);
+          s1bLivEv[b] += 0.08 * (inLiv - s1bLivEv[b]);
+          if (isDel && nDelNow <= 3 && s1bDelHits[b] < 65000) s1bDelHits[b]++;
+        }
+        const dt = s1bDelayTicks[b], lt = s1bLiveTicks[b];
+        const isWM = (dt >= 16.0 && dt / (dt + lt + 1e-4) > 0.72 && s1bDelHits[b] >= 3 && s1bDelEv[b] >= 0.10 && s1bDelEv[b] > 3.0 * s1bLivEv[b]) ? 1 : 0;
+        s1bVerifiedWM[b] = isWM;
+        if (isWM && s1bConsecLatch[b] && nmda[b] > 0.28) activeTrueDelay = true;
+      }
+    }
+    for (let i = 0; i < U.nS2; i++) if (cnt[U.s2AndCells[i]] > 0) U.s2LastSpk[i] = this.tickNo;
+
+    // 2. Tick firing rates & local rMin tonic baseline suppression (strips constant tonic drift while preserving 60-tick WM & continuous gradients!)
+    const rMed = U.rMed;
+    for (let a = 0; a < nA; a++) {
+      const i = assoc[a], rate = cnt[i] / ns;
+      rSlow[i] += (rate - rSlow[i]) / 260;
+      rMed[i] += (rate - rMed[i]) / 16;
+      let rm = rMin[i];
+      if (rate < rm) rm += 0.16 * (rate - rm);
+      else rm += 0.0024 * (rate - rm);
+      if (rm < 1e-6) rm = 0;
+      rMin[i] = rm;
+      const act = rate > rm ? (rate - rm) : 0;
+      const xp = xPre[i] * 0.25 + act * 0.75;
+      xPre[i] = xp > 1e-6 ? xp : 0;
+      const xc = xCrit[a] * 0.60 + act * 0.40;
+      xCrit[a] = xc > 1e-6 ? xc : 0;
+    }
+
+    // Local push-pull D1 vs D2 action differential per output m (100% cancels common-mode GO / sensory surges!)
+    const outOf = U.outOf, outSign = U.outSign, xi = U.xi;
+    const o0 = this.g.nIn + this.g.nHid, nOut = this.g.nOut, rOut = U.rOutSlow, extOut = U.extOut;
+    const d1Sum = U.d1Sum, d2Sum = U.d2Sum, d1Cnt = U.d1Cnt, d2Cnt = U.d2Cnt;
+    const dNetSlow = U.dNetSlow, dNetVar = U.dNetVar;
+    d1Sum.fill(0); d2Sum.fill(0);
+    for (let r = 0; r < iface.length; r++) {
+      const j = iface[r], rate = cnt[j] / ns;
+      rSlow[j] += (rate - rSlow[j]) / 220;
+      rFast[j] = rFast[j] * 0.35 + rate * 0.65;
+      const m = outOf[j], s = outSign[j];
+      if (m >= 0) { if (s > 0) d1Sum[m] += rFast[j]; else if (s < 0) d2Sum[m] += rFast[j]; }
+    }
+    const vAbs0 = U.Vprev < 0 ? -U.Vprev : U.Vprev;
+    const statSd = (ur.noise * Math.sqrt(U.noiseArouse || U.arousal) / (1 + 0.35 * vAbs0)) / Math.sqrt(1 - U.rhoXi * U.rhoXi) + 1e-6;
+    let meanDNet = 0, meanOutFast = 0;
+    for (let m = 0; m < nOut; m++) {
+      const r1 = d1Cnt[m] ? d1Sum[m] / d1Cnt[m] : 0;
+      const r2 = d2Cnt[m] ? d2Sum[m] / d2Cnt[m] : 0;
+      const dNet = r1 - r2;
+      d1Sum[m] = dNet;
+      meanDNet += dNet;
+      const rof = cnt[o0 + m] / ns;
+      d2Sum[m] = rof;
+      meanOutFast += rof;
+    }
+    if (nOut > 0) { meanDNet /= nOut; meanOutFast /= nOut; }
+    for (let m = 0; m < nOut; m++) {
+      const eCur = this.ext[o0 + m];
+      if (extOut[m] < 0) extOut[m] = eCur;
+      else extOut[m] += (eCur - extOut[m]) / 60;
+      const dNet = d1Sum[m], rof = d2Sum[m];
+      dNetSlow[m] += (dNet - dNetSlow[m]) / 220;
+      // Unified local motor differential: push-pull + lateral competition + output-spike efference copy (zero task-class switch!)
+      const dCentered = (nOut >= 2)
+        ? (0.25 * (dNet - 0.50 * dNetSlow[m]) + 0.25 * (dNet - meanDNet) + 0.50 * (rof - meanOutFast))
+        : (dNet - 0.50 * dNetSlow[m]);
+      dNetVar[m] += (dCentered * dCentered - dNetVar[m]) / 120;
+      let dn = dCentered / (Math.sqrt(dNetVar[m]) + 0.02);
+      const xiMix = 0.18;
+      dn = (1 - xiMix) * dn + xiMix * (xi[m] / (statSd * 0.70));
+      if (dn > 2.5) dn = 2.5; else if (dn < -2.5) dn = -2.5;
+      d1Sum[m] = dn;
+      rOut[m] += (rof - rOut[m]) / 120;
+    }
+    for (let r = 0; r < iface.length; r++) {
+      const j = iface[r], m = outOf[j];
+      dev[r] = m >= 0 ? (outSign[j] * d1Sum[m]) : 0;
+    }
+    cnt.fill(0);
+
+    // 3. Rule L3: Rate-aware reward-scale-invariant TD(lambda) critic (keeps discounted V in O(1) across sparse & dense worlds!)
+    const u = U.u, z = U.z;
+    let V = U.u0;
+    for (let a = 0; a < nA; a++) V += u[a] * xCrit[a];
+    if (V > 5) V = 5; else if (V < -5) V = -5;
+    const rawPrimary = food - poison;
+    const hasRewNow = (food !== 0 || poison !== 0);
+    U.rFreq += ((hasRewNow ? 1 : 0) - U.rFreq) / 100;
+    if (hasRewNow) {
+      let absP = rawPrimary < 0 ? -rawPrimary : rawPrimary;
+      if (absP > 1e-4) {
+        // Unified smooth asymmetric peak-envelope rMag on ALL worlds (starts at 1.0; tracks dominant reward scale cleanly without single-event collapse on small penalties!)
+        if (absP > U.rMag) U.rMag += 0.35 * (absP - U.rMag);
+        else U.rMag += 0.012 * (absP - U.rMag);
+        U.rSeen++;
+        if (U.rMag < 0.005) U.rMag = 0.005; else if (U.rMag > 100) U.rMag = 100;
+      }
+    }
+    const freqMul = U.rFreq * 22.0 > 1.0 ? U.rFreq * 22.0 : 1.0;
+    const effScale = U.rMag * freqMul;
+    const effPain = bump > 0 ? bump * (U.prevBump > 0 ? ur.painGain * 0.45 : ur.painGain) : 0;
+    U.prevBump = bump > 0 ? Math.min(40, U.prevBump + 1) : 0;
+    const rw = rawPrimary / effScale - effPain;
+    // Unified TD(lambda) error (zero task-class forks!):
+    const delta = outcome ? (rw - V) : (rw + ur.gamma * V - U.Vprev);
+    this.reward = rw; this.value = V; this.delta = delta; this.lastDelta = delta; this.mod = delta;
+    this.tickNo++;
+
+    if (params.plasticity) {
+      const gl = ur.gamma * ur.lambda;
+      const isDenseCont = U.rFreq > 0.35;
+      U.z0 = U.z0 * gl + 0.15;
+      let zNorm = U.z0 * U.z0;
+      for (let a = 0; a < nA; a++) {
+        let zv = z[a] * gl + (outcome ? xCrit[a] : xCritPrev[a]);
+        if (zv < 1e-7 && zv > -1e-7) zv = 0;
+        z[a] = zv;
+        zNorm += zv * zv;
+      }
+      const hasPrimary = hasRewNow || outcome;
+      const effRpeLr = (hasPrimary && U.rFreq < 0.25) ? ur.rpeLr : (hasPrimary ? ur.rpeLr * 0.22 : (effPain !== 0 ? ur.rpeLr * 0.35 : ur.rpeLr * 0.05));
+      const dC = delta > 3 ? 3 : delta < -3 ? -3 : delta;
+      const stepC = effRpeLr * dC / (0.015 + zNorm);
+      const u0Lim = isDenseCont ? 4.5 : 1.0;
+      U.u0 = isDenseCont ? (U.u0 * 0.9995 + 0.14 * dC) : (U.u0 * 0.985 + stepC * U.z0);
+      if (U.u0 > u0Lim) U.u0 = u0Lim; else if (U.u0 < -u0Lim) U.u0 = -u0Lim;
+      for (let a = 0; a < nA; a++) {
+        let nu = u[a] * 0.99998 + stepC * z[a];
+        if (nu < 1e-9 && nu > -1e-9) nu = 0;
+        if (nu > 10) nu = 10; else if (nu < -10) nu = -10;
+        u[a] = nu;
+      }
+    }
+    if (outcome) { z.fill(0); U.z0 = 0; U.Vprev = 0; xCritPrev.fill(0); }
+    else { U.Vprev = V; xCritPrev.set(xCrit); }
+
+    // LC-NE surprise / reversal arousal + persistent-pain & strictly-local sensory-stasis escape restlessness
+    const absD = delta < 0 ? -delta : delta;
+    U.dFast += (absD - U.dFast) / 25;
+    U.dSlow += (absD - U.dSlow) / 400;
+    let surp = U.dFast / (U.dSlow + 0.05) - 1.0;
+    if (surp < 0) surp = 0; else if (surp > 2) surp = 2;
+    const painArouse = U.prevBump > 4 ? Math.min(2.8, (U.prevBump - 4) * 0.14) : 0;
+    let stasisArouse = 0;
+    if (meanOutFast > 0.04 && U.stage1A.length > 0) {
+      const s1A = U.stage1A;
+      let sf = 0;
+      for (let q = 0; q < s1A.length; q++) {
+        const id = s1A[q], d = rMed[id] - rSlow[id];
+        sf += d < 0 ? -d : d;
+      }
+      sf /= s1A.length;
+      U.sensFlowEma += 0.08 * (sf - U.sensFlowEma);
+      if (this.tickNo > 40 && U.sensFlowEma < 0.018) {
+        stasisArouse = 1.6 * Math.exp(-U.sensFlowEma / 0.007);
+      }
+    }
+    U.arousal = 1.0 + 0.70 * surp;
+    U.noiseArouse = U.arousal + painArouse + stasisArouse;
+
+    // 4. Rule L2c & L1b: Causal dual-trace covariance update with local dendritic active-eligibility normalization!
+    const pl = U.pl, nPl = U.nPl, ws = this.ws, pres = this.pres;
+    const eF = U.eFast, eS = U.eSlow, w0K = U.w0K, wMaxK = U.wMaxK, wMinK = U.wMinK;
+    const d1 = U.dE1, d2 = U.dE2, recStart = U.recStart, recQ = U.recQ;
+
+    const accumElig = () => {
+      if (meanOutFast <= 0 && !outcome) return; // Do NOT accumulate motor-eligibility noise when all outputs are silent!
+      const pf = U.pfcFrac, inhKeep = 1.0 - 0.86 * pf, isTWM = U.isTrueWMCell;
+      for (let r = 0; r < iface.length; r++) {
+        const dj = dev[r];
+        if (dj > -1e-4 && dj < 1e-4) continue;
+        for (let idx = recStart[r], end = recStart[r + 1]; idx < end; idx++) {
+          const q = recQ[idx], pre = pres[pl[q]], xp = xPre[pre];
+          if (xp > 0.005) {
+            const gate = (pf > 0.01 && !isTWM[pre]) ? inhKeep : 1.0;
+            const inc = xp * dj * gate;
+            eF[q] += inc;
+            eS[q] += inc;
+          }
+        }
+      }
+    };
+    if (outcome) accumElig();
+
+    let dwTot = 0;
+    const hasPrimaryNow = hasRewNow || outcome;
+    const pEv = U.pEv;
+    if (hasPrimaryNow && (U.rFreq < 0.25 || (this.tickNo % 8 === 0))) {
+      for (let a = 0; a < nA; a++) {
+        const i = assoc[a], actEv = xPre[i] > 0.025 ? 1.0 : 0.0;
+        pEv[i] += 0.18 * (actEv - pEv[i]);
+      }
+    }
+    const useSlowTrace = hasPrimaryNow && U.rFreq < 0.25;
+    const wSlow = useSlowTrace ? 0.42 : 0.0;
+    const wFast = useSlowTrace ? 0.58 : 1.0;
+    const doLearn = params.plasticity && absD > 1e-5;
+    const dClamped = delta > 2.5 ? 2.5 : delta < -2.5 ? -2.5 : delta;
+    // Unified local causal learning gain: full (1.0) on primary rewards/outcomes; quiet (0.10) when all motors are silent;
+    // calm (0.55 -> 0.165) during active WM-delay executive gating while preserving crisp TD bootstrapping on continuous foraging!
+    const epGain = hasPrimaryNow ? 1.0 : (meanOutFast <= 0 ? 0.10 : (0.55 * (1.0 - 0.70 * U.pfcFrac)));
+    const dmBase = doLearn ? dClamped * ur.lr * U.arousal * epGain : 0;
+    const gMean = U.gMean, gAbs = U.gAbs;
+    const updateCons = hasPrimaryNow && (U.rFreq < 0.25 || (this.tickNo % 8 === 0));
+    const alphaG = surp > 0.5 ? 0.22 : 0.10;
+
+    const s2IdxOf = U.s2IdxOf, s2CurA = U.s2CurA, s2CurB = U.s2CurB;
+    const effPEv = pre => {
+      let pe = pEv[pre];
+      const si = s2IdxOf[pre];
+      if (si >= 0) {
+        const pa = s2CurA[si], pb = s2CurB[si];
+        if (pa >= 0 && pb >= 0) {
+          const mp = pEv[pa] < pEv[pb] ? pEv[pa] : pEv[pb];
+          if (mp > pe) pe = mp; // AND of two broadcast constants (e.g. go_i x go_j) is locally known to be a broadcast constant!
+        }
+      }
+      return pe;
+    };
+
+    if (doLearn) {
+      for (let r = 0; r < iface.length; r++) {
+        const s0 = recStart[r], s1 = recStart[r + 1], kInR = s1 - s0;
+        if (kInR <= 0) continue;
+        let eAbsSum = 0;
+        for (let idx = s0; idx < s1; idx++) {
+          const q = recQ[idx];
+          let ef = eF[q], es = eS[q];
+          if (ef !== 0) { ef *= d1; if (ef > -1e-7 && ef < 1e-7) ef = 0; eF[q] = ef; }
+          if (es !== 0) { es *= d2; if (es > -1e-7 && es < 1e-7) es = 0; eS[q] = es; }
+          const e = wFast * ef + wSlow * es;
+          if (e !== 0) {
+            const pre = pres[pl[q]], pe = effPEv(pre);
+            const infoG = pe > 0.78 ? Math.max(0.01, (1.0 - pe) / 0.22) : 1.0;
+            eAbsSum += (e > 0 ? e : -e) * infoG;
+          }
+        }
+        if (eAbsSum <= 1e-7) continue;
+        // Exact active-fan-in normalization during PFC executive mode (gentle blend prevents both overdrive & underdrive across N=128..512!)
+        const pf = U.pfcFrac;
+        const effKIn = pf > 0.01 ? ((1.0 - 0.70 * pf) * kInR + 0.70 * pf * Math.max(4, U.pfcWmCount)) : kInR;
+        const eMean = eAbsSum / Math.max(1, effKIn);
+        const dm = dmBase / (0.10 + 1.8 * eMean);
+        for (let idx = s0; idx < s1; idx++) {
+          const q = recQ[idx];
+          const e = wFast * eF[q] + wSlow * eS[q];
+          if (e === 0) continue;
+          const k = pl[q], pre = pres[k], w = ws[k], w0 = w0K[q], wMax = wMaxK[q], wMin = wMinK[q];
+          if (updateCons) {
+            const sig = dClamped * e;
+            const aSig = sig < 0 ? -sig : sig;
+            const aEff = (sig * gMean[q] < 0) ? 0.24 : alphaG;
+            let gm = gMean[q] + aEff * (sig - gMean[q]);
+            let ga = gAbs[q] + aEff * (aSig - gAbs[q]);
+            if (gm > -1e-7 && gm < 1e-7) gm = 0;
+            if (ga < 1e-7) ga = 0;
+            gMean[q] = gm; gAbs[q] = ga;
+          }
+          const ga = gAbs[q];
+          const absGm = gMean[q] < 0 ? -gMean[q] : gMean[q];
+          const hasHist = ga > 0.05;
+          const cons = hasHist ? (absGm / (ga + 0.01)) : 0.85;
+          const pe = effPEv(pre);
+          const isBroadcast = pe > 0.82;
+          // Local presynaptic information-specificity: broadcast constants (and ANDs of two broadcasts!) habituate cleanly to neutral w0,
+          // while sparse discriminative cues & consistent Stage-2 AND cells learn at full speed!
+          const infoG = pe > 0.78 ? Math.max(0.01, (1.0 - pe) / 0.22) : 1.0;
+          // Clean Stage-2 learning: smooth rBoost (calmed toward 1.0 during PFC executive takeover so Stage-2 never overshoots!)
+          const s2RawBoost = Math.min(1.8, 0.20 / (rSlow[pre] + 0.06));
+          const rBoost = isS2And[pre] ? (1.0 + (s2RawBoost - 1.0) * (1.0 - 0.7 * pf)) : (U.isS1B[pre] && !isBroadcast ? Math.min(2.0, 0.20 / (rSlow[pre] + 0.05)) : 1.0);
+          const effBoost = rBoost < 1.0 ? 1.0 : rBoost;
+          const cGate = (isBroadcast && (!hasHist || cons < 0.85)) ? 0.05 : 1.0;
+          let raw = dm * w0 * effBoost * infoG * cGate * e;
+          const lim = 0.90 * w0 * effBoost;
+          if (raw > lim) raw = lim; else if (raw < -lim) raw = -lim;
+          let nw = w;
+          if (raw > 0) {
+            let sc = (wMax - w) / (wMax - w0);
+            if (sc > 1.5) sc = 1.5; else if (sc < 0) sc = 0;
+            nw = w + raw * sc;
+          } else {
+            let sc = (w - wMin) / (w0 - wMin);
+            if (sc > 1.5) sc = 1.5; else if (sc < 0) sc = 0;
+            nw = w + raw * sc;
+          }
+          // Non-selective broadcast channels relax cleanly to neutral w0!
+          if (updateCons && isBroadcast && (!hasHist || cons < 0.85)) {
+            nw += 0.45 * (w0 - nw);
+          }
+          if (nw !== nw) { U.nanCount++; continue; }
+          if (nw < wMin) nw = wMin; else if (nw > wMax) nw = wMax;
+          ws[k] = nw;
+          dwTot += nw > w ? (nw - w) : (w - nw);
+          U.updates++;
+        }
+      }
+    } else {
+      for (let q = 0; q < nPl; q++) {
+        let ef = eF[q], es = eS[q];
+        if (ef !== 0) { ef *= d1; if (ef > -1e-7 && ef < 1e-7) ef = 0; eF[q] = ef; }
+        if (es !== 0) { es *= d2; if (es > -1e-7 && es < 1e-7) es = 0; eS[q] = es; }
+      }
+    }
+    this.dwSum = dwTot;
+
+    if (outcome) {
+      // Clean episodic trial boundary: clear eligibility, dendritic NMDA memory & PFC executive gate so trials never bleed
+      for (let q = 0; q < nPl; q++) { eF[q] = 0; eS[q] = 0; }
+      for (let b = 0; b < s1b.length; b++) { nmda[b] *= 0.1; s1bConsecLatch[b] = 0; s1bPrevH[b] = 0; }
+    } else {
+      accumElig();
+      // Phasic reward/punishment in sparse continuous worlds (e.g. eating food/poison in Bug) clears stale NMDA ghosts!
+      if (hasRewNow && U.rFreq < 0.20) {
+        for (let b = 0; b < s1b.length; b++) nmda[b] *= 0.25;
+      }
+    }
+
+    // 5. Rule L4b: 2-pass local True-Delay PFC Stage-2 apical recruitment + non-churning silent-cell rewiring
+    if (params.plasticity && U.nS2 > 0) {
+      const s1a = U.stage1A, s1Sens = U.s1Sens, rng = U.rng;
+      const s2Cells = U.s2AndCells, s2Born = U.s2Born, s2PairCnt = U.s2PairCnt, s2IsTrueWM = U.s2IsTrueWM, s2LastSpk = U.s2LastSpk;
+      const isTrueWMCell = U.isTrueWMCell;
+      const preStart = U.preStart, preQ = U.preQ, aIdxMap = U.assocIdx;
+      const rewireSlot = (slot, pa, pb, markWM) => {
+        const cell = s2Cells[slot], oldA = U.s2CurA[slot], oldB = U.s2CurB[slot];
+        if (oldA >= 0 && oldB >= 0) {
+          const opk = U.pairKey(oldA, oldB);
+          const oc = (s2PairCnt.get(opk) || 1) - 1;
+          if (oc <= 0) { s2PairCnt.delete(opk); U.s2Owned.delete(opk); } else s2PairCnt.set(opk, oc);
+        }
+        const rmPair = (pre, dst) => {
+          if (pre < 0) return;
+          const L = U.s2Out[pre];
+          for (let q = 0; q < L.length; q += 2) if (L[q] === dst) { L.splice(q, 2); break; }
+        };
+        rmPair(oldA, cell); rmPair(oldB, cell);
+        U.s2CurA[slot] = pa; U.s2CurB[slot] = pb;
+        U.s2Out[pa].push(cell, pb); U.s2Out[pb].push(cell, pa);
+        const pk = U.pairKey(pa, pb);
+        U.s2Owned.add(pk); s2PairCnt.set(pk, (s2PairCnt.get(pk) || 0) + 1);
+        s2IsTrueWM[slot] = markWM ? 1 : 0;
+        isTrueWMCell[cell] = markWM ? 1 : 0;
+        U.s2Rewired++; s2Born[slot] = this.tickNo; s2LastSpk[slot] = this.tickNo;
+        const aIdx = aIdxMap[cell];
+        if (aIdx >= 0) {
+          u[aIdx] = 0; z[aIdx] = 0; xCrit[aIdx] = 0; xCritPrev[aIdx] = 0;
+          for (let p = preStart[aIdx], pe = preStart[aIdx + 1]; p < pe; p++) {
+            const q = preQ[p]; ws[pl[q]] = w0K[q]; eF[q] = 0; eS[q] = 0; gMean[q] = 0; gAbs[q] = 0;
+          }
+        }
+        this.thr[cell] = -52.2; this.v[cell] = V_REST;
+        rSlow[cell] = 0.015; rMin[cell] = 0; xPre[cell] = 0;
+      };
+
+      // 5a. Scale-invariant parallel PFC-to-Association recruitment onto dynamically verified local WM cells (dt>=16 && df>0.72, zero seenOutcome!):
+      //     covers all unique (WM x Fast) pairs first, then balances redundant copies up to maxDup in proportion to Stage-2 spine pool size!
+      const maxDup = Math.max(2, Math.floor(U.nS2 / 14));
+      if (this.tickNo >= 15 && this.tickNo % 2 === 0) {
+        const nRec = Math.max(1, Math.round(U.nS2 / 48));
+        for (let rr = 0; rr < nRec; rr++) {
+          let bPick = -1, nb = 0;
+          for (let b = 0; b < s1b.length; b++) {
+            if (s1bLive[b] || nmda[b] <= 0.28 || s1bDecay[b] <= slowGateDec) continue;
+            if (!s1bConsecLatch[b] || !s1bVerifiedWM[b]) continue;
+            nb++; if (rng() * nb < 1.0) bPick = s1b[b];
+          }
+          if (bPick < 0) break;
+          let aPick0 = -1, na0 = 0, aPick1 = -1, na1 = 0, minC = maxDup;
+          for (let a = 0; a < s1a.length; a++) {
+            const id = s1a[a];
+            if (xPre[id] > 0.02 && s1Sens[id] !== s1Sens[bPick]) {
+              const c = s2PairCnt.get(U.pairKey(bPick, id)) || 0;
+              if (c === 0) { na0++; if (rng() * na0 < 1.0) aPick0 = id; }
+              else if (c < maxDup && this.tickNo >= 200) {
+                if (c < minC) { minC = c; aPick1 = id; na1 = 1; }
+                else if (c === minC) { na1++; if (rng() * na1 < 1.0) aPick1 = id; }
+              }
+            }
+          }
+          const aPick = aPick0 >= 0 ? aPick0 : aPick1;
+          if (aPick < 0) break;
+          let slot = -1, bestScore = 1e9;
+          for (let i = 0; i < U.nS2; i++) {
+            if (s2IsTrueWM[i]) continue;
+            const c = s2Cells[i], sc = rSlow[c] + (this.tickNo - s2LastSpk[i] > 100 ? -1.0 : 0);
+            if (sc < bestScore) { bestScore = sc; slot = i; }
+          }
+          if (slot >= 0) rewireSlot(slot, bPick, aPick, true);
+          else break;
+        }
+      }
+
+      // 5b. General silent-cell rewiring for non-delay worlds (only truly silent non-WM Stage-2 cells with 0 spikes for >= 250 ticks!)
+      if (hasPrimaryNow || absD > 0.05 || (this.tickNo % 12 === 0)) {
+        let pickA1 = -1, nActA = 0, pickA2 = -1;
+        for (let a = 0; a < s1a.length; a++) {
+          const id = s1a[a];
+          if (xPre[id] <= 0.04) continue;
+          nActA++;
+          if (rng() * nActA < 1.0) {
+            if (pickA1 >= 0 && s1Sens[pickA1] !== s1Sens[id]) pickA2 = pickA1;
+            pickA1 = id;
+          } else if (pickA2 < 0 && pickA1 >= 0 && s1Sens[id] !== s1Sens[pickA1]) {
+            pickA2 = id;
+          }
+        }
+        if (pickA1 >= 0 && pickA2 >= 0 && s1Sens[pickA1] !== s1Sens[pickA2] && !U.s2Owned.has(U.pairKey(pickA1, pickA2))) {
+          const idx = U.candPtr;
+          U.candA[idx] = pickA1; U.candB[idx] = pickA2;
+          U.candPtr = (idx + 1) % U.candA.length;
+          if (U.candN < U.candA.length) U.candN++;
+        }
+      }
+      if (this.tickNo >= 250 && this.tickNo % 50 === 0 && U.candN > 0) {
+        let bestIdx = -1, bestIdle = 250;
+        for (let i = 0; i < U.nS2; i++) {
+          if (s2IsTrueWM[i]) continue;
+          const idle = this.tickNo - s2LastSpk[i], age = this.tickNo - s2Born[i];
+          if (age >= 250 && idle > bestIdle) { bestIdle = idle; bestIdx = i; }
+        }
+        if (bestIdx >= 0) {
+          let pa = -1, pb = -1;
+          while (U.candN > 0) {
+            U.candPtr = (U.candPtr - 1 + U.candA.length) % U.candA.length;
+            U.candN--;
+            const ca = U.candA[U.candPtr], cb = U.candB[U.candPtr];
+            if (!U.s2Owned.has(U.pairKey(ca, cb))) { pa = ca; pb = cb; break; }
+          }
+          if (pa >= 0) rewireSlot(bestIdx, pa, pb, false);
+        }
+      }
+    }
+
+    // 5c. Update Miller-Cohen Prefrontal Executive Gate (smooth progressive ramp driven purely by local activeTrueDelay, zero seenOutcome!)
+    if (!outcome && activeTrueDelay && U.nS2 > 0) {
+      let wmRec = 0;
+      for (let i = 0; i < U.nS2; i++) if (U.s2IsTrueWM[i]) wmRec++;
+      U.pfcWmCount = wmRec;
+      const pf = clamp((wmRec - 6) / Math.max(8, U.nS2 * 0.35), 0, 1);
+      U.pfcFrac = pf;
+      if (pf > 0.01 && wmRec >= 6) {
+        const totEff = U.stage1A.length + U.stage1B.length + 0.65 * U.nS2;
+        const wmEff = wmRec * 0.65;
+        U.pfcWmBoost = pf * clamp(0.84 * (totEff / Math.max(1, wmEff)) - 1.0, 0.0, 3.0);
+      } else {
+        U.pfcWmBoost = 0;
+      }
+    } else {
+      U.pfcFrac = 0;
+      U.pfcWmBoost = 0;
+    }
+
+    // 6. Rule L1a & L4a: Safety-window local threshold homeostasis + slow multiplicative metabolic budget maintenance
+    if (params.plasticity) {
+      const thr = this.thr, thr0 = U.thr0;
+      for (let a = 0; a < nA; a++) {
+        const i = assoc[a], rs = rSlow[i];
+        if (isS2And[i]) {
+          // Stage-2 NMDA coincidence cells stay clean around V_THRESH (0 false positives guaranteed by partner gFast gate!)
+          if (rs > 0.16) {
+            let th = thr[i] + 0.03 * (rs - 0.16);
+            if (th > V_THRESH + 8) th = V_THRESH + 8;
+            thr[i] = th;
+          }
+        } else if (U.isS1B[i]) {
+          // Stage-1B NMDA cells stay clean around V_THRESH (only prevent runaway hyperactivity)
+          if (rs > 0.22) {
+            let th = thr[i] + 0.03 * (rs - 0.22);
+            if (th > thr0[i] + 6) th = thr0[i] + 6;
+            thr[i] = th;
+          }
+        } else {
+          let th = thr[i];
+          if (rs < 0.02) th += 0.025 * (rs - 0.02);
+          else if (rs > 0.16) th += 0.03 * (rs - 0.16);
+          const lo = thr0[i] - 5, hi = thr0[i] + 16;
+          thr[i] = th < lo ? lo : th > hi ? hi : th;
+        }
+      }
+      for (let r = 0; r < iface.length; r++) {
+        const j = iface[r], rs = rSlow[j];
+        let th = thr[j];
+        // Wide interface safety window [0.05, 0.32] lets D1 sprint at full speed (Thermo +40, H2 +187!) & D2 brake sharply (Bug hard +2.25!)
+        if (rs < 0.05) th += 0.045 * (rs - 0.05);
+        else if (rs > 0.32) th += 0.045 * (rs - 0.32);
+        const lo = thr0[j] - 6, hi = thr0[j] + 16;
+        thr[j] = th < lo ? lo : th > hi ? hi : th;
+      }
+      // Pure safety-floor output homeostasis: 0.145 tonic floor balances Thermo/DelayBeac cruise speed with sharp Bug hard braking; 0.025 phasic floor prevents silent arms!
+      for (let m = 0; m < nOut; m++) {
+        const oi = o0 + m, ro = rOut[m], isTonicOut = extOut[m] > 1.0;
+        const rLo = isTonicOut ? 0.145 : 0.025, rHi = isTonicOut ? 0.34 : 0.28;
+        let th = thr[oi];
+        if (ro < rLo) th += (isTonicOut ? 0.09 : 0.18) * (ro - rLo);
+        else if (ro > rHi) th += 0.06 * (ro - rHi);
+        const lo = isTonicOut ? (thr0[oi] - 3.8) : (thr0[oi] - 3.5);
+        const hi = thr0[oi] + 8;
+        thr[oi] = th < lo ? lo : th > hi ? hi : th;
+      }
+      if (this.tickNo % 80 === 0) {
+        const capHi = U.capHi, capLo = U.capLo;
+        for (let r = 0; r < iface.length; r++) {
+          const j = iface[r];
+          let sumW = 0;
+          for (let idx = recStart[r], end = recStart[r + 1]; idx < end; idx++) sumW += ws[pl[recQ[idx]]];
+          let mul = 1;
+          if (sumW > capHi[j]) mul = 1 + 0.20 * (capHi[j] / sumW - 1);
+          else if (sumW > 1e-6 && sumW < capLo[j]) mul = 1 + 0.20 * (capLo[j] / sumW - 1);
+          if (mul !== 1) {
+            for (let idx = recStart[r], end = recStart[r + 1]; idx < end; idx++) {
+              const q = recQ[idx], k = pl[q];
+              let nw = ws[k] * mul;
+              if (nw < wMinK[q]) nw = wMinK[q]; else if (nw > wMaxK[q]) nw = wMaxK[q];
+              ws[k] = nw;
+            }
+          }
+        }
+      }
+    }
+
+    // 7. Step motor-column OU exploration noise (calmer when confident, bolder when surprised/in pain; calibrated amplitude on phasic choice columns so noise explores at birth without drowning sparse WM signals!)
+    const rho = U.rhoXi, rng = U.rng;
+    const vAbs = V < 0 ? -V : V;
+    const baseSig = ur.noise * Math.sqrt(U.noiseArouse || U.arousal) / (1 + 0.35 * vAbs);
+    for (let m = 0; m < xi.length; m++) {
+      const mSig = baseSig * 0.70;
+      xi[m] = rho * xi[m] + mSig * gauss(rng);
+    }
+  }
 }
 Object.assign(SpikingArena, { SpikingNet });

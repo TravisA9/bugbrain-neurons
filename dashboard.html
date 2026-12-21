@@ -1,220 +1,1539 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<title>Spiking Arena · experiment dashboard</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ComputeLab — Live Models &amp; Experiments Dashboard</title>
 <style>
-  :root { --bg: #111317; --panel: #1a1d22; --fg: #e6e6e6; --dim: #8a919c; --acc: #5fb3ff; }
+  :root {
+    --bg: #0b0f17;
+    --panel: #121826;
+    --panel2: #172033;
+    --border: #25324a;
+    --text: #e6edf7;
+    --muted: #8ea0bc;
+    --c1: #38bdf8;
+    --c2: #34d399;
+    --c3: #f59e0b;
+    --c4: #c084fc;
+    --c5: #f87171;
+    --c6: #fb7185;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 13px system-ui, sans-serif; }
-  header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #2a2e36; }
-  h1 { font-size: 15px; margin: 0; }
-  a { color: var(--acc); }
-  button, .filebtn { background: #2a2e36; color: var(--fg); border: 1px solid #3a3f48; border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
-  button:hover, .filebtn:hover { background: #353b45; }
-  .note { color: var(--dim); font-size: 12px; }
-  main { padding: 10px 12px; }
-  table { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
-  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #2a2e36; vertical-align: top; white-space: nowrap; }
-  th { color: var(--dim); font-weight: 600; }
-  td.champs button { margin: 0 4px 2px 0; padding: 2px 6px; font-size: 12px; }
-  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; }
-  #charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 10px; }
-  .chart { background: var(--panel); border-radius: 6px; padding: 6px 8px; }
-  .chart h3 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; }
-  .chart canvas { width: 100%; height: 190px; display: block; }
-  #msg { color: #ffd34d; }
-  .tabs button.on { background: #3a5f8a; border-color: #5fb3ff; }
-  #ideasView h2 { font-size: 14px; margin: 14px 0 6px; }
-  #ideasView td { white-space: normal; max-width: 520px; }
-  .st { padding: 1px 6px; border-radius: 3px; font-size: 11.5px; color: #111; font-weight: 600; white-space: nowrap; }
-  .st-adopted, .st-done, .st-PASS { background: #4cd964; } .st-rejected, .st-failed, .st-FAIL { background: #ff6b6b; } .st-open, .st-pending { background: #5fb3ff; }
-  .st-parked, .st-blocked, .st-waiting { background: #ffd34d; } .st-running { background: #c88cff; } .st-text { background: #ff9f43; } .st-skipped-duplicate, .st-skipped { background: #8a919c; }
-  #qlog { white-space: pre-wrap; background: var(--panel); padding: 8px; border-radius: 6px; font: 12px ui-monospace, monospace; max-height: 480px; overflow: auto; }
-  .filt button { margin-right: 4px; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  a { color: var(--c1); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 18px 20px 44px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+    gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .eyebrow {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  h1 { margin: 4px 0 3px; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+  .sub { margin: 0; font-size: 12px; color: var(--muted); }
+  .live-banner {
+    margin-top: 14px; padding: 10px 14px; border-radius: 10px;
+    background: linear-gradient(90deg, rgba(56,189,248,0.12), rgba(52,211,153,0.08));
+    border: 1px solid rgba(56,189,248,0.35);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 12.5px;
+  }
+  .pulse {
+    display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    background: var(--c2); box-shadow: 0 0 0 0 rgba(52,211,153,0.7);
+    animation: pulse 1.8s infinite; margin-right: 7px; vertical-align: middle;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(52,211,153,0.7); }
+    70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); }
+    100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); }
+  }
+  .nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .btn {
+    cursor: pointer; background: var(--panel); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; padding: 6px 11px;
+    font-size: 12px; font-weight: 500; transition: all 0.14s;
+  }
+  .btn:hover { border-color: var(--c1); }
+  .btn.active { background: var(--c1); color: #06131f; border-color: var(--c1); font-weight: 700; }
+  .pill {
+    cursor: pointer; background: var(--panel2); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 9px;
+    font-size: 11px; font-weight: 600; transition: all 0.12s;
+  }
+  .pill:hover { color: var(--text); border-color: var(--c1); }
+  .pill.active { background: rgba(56,189,248,0.18); color: var(--c1); border-color: var(--c1); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 16px 0; }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  }
+  .kpi-lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .kpi-val { font-size: 24px; font-weight: 800; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+  .kpi-note { font-size: 11.5px; color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; display: flex; flex-direction: column;
+  }
+  .card-hd { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .card h2 { margin: 0; font-size: 14.5px; font-weight: 700; }
+  .card p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .stack { display: flex; flex-direction: column; gap: 14px; }
+  .hover-bar, .hover-pt { cursor: pointer; transition: opacity 0.12s; }
+  .hover-bar:hover, .hover-pt:hover { opacity: 0.82; }
+  #tip {
+    position: fixed; pointer-events: none; z-index: 9999; display: none;
+    max-width: 310px; background: #0d1422; color: var(--text);
+    border: 1px solid #38bdf8; border-radius: 8px; padding: 9px 11px;
+    font-size: 11.5px; box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); background: var(--panel2); position: sticky; top: 0; }
+  tr:hover td { background: rgba(56,189,248,0.05); }
+  .badge {
+    display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+    letter-spacing: 0.02em; white-space: nowrap;
+  }
+  .b-win { background: rgba(52,211,153,0.16); color: #34d399; border: 1px solid rgba(52,211,153,0.4); }
+  .b-info { background: rgba(56,189,248,0.15); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); }
+  .b-null { background: rgba(248,113,113,0.15); color: #f87171; border: 1px solid rgba(248,113,113,0.35); }
+  .b-run { background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); }
+  .b-queue { background: rgba(192,132,252,0.14); color: #c084fc; border: 1px solid rgba(192,132,252,0.35); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  input.search {
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 7px; padding: 6px 10px; font-size: 12px; min-width: 220px; outline: none;
+  }
+  input.search:focus { border-color: var(--c1); }
+  .table-wrap { max-height: 540px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Experiment dashboard</h1>
-  <span class="tabs"><button id="tabRuns" class="on">Runs</button> <button id="tabIdeas" title="Idea map, ranked open questions, the experiment queue and its log (results/ideas.js, results/queue.js)">Ideas</button></span>
-  <label class="filebtn" title="Pick a results folder (one run, or the whole results folder with many runs)">📁 Open results folder<input type="file" id="inDir" webkitdirectory directory multiple hidden></label>
-  <label class="filebtn" title="Pick files of one or more runs: generations.csv, summary.json, config.json, champions/*.json">📄 Open files<input type="file" id="inFiles" multiple accept=".csv,.json" hidden></label>
-  <button id="btnClear" title="Forget all loaded runs">Clear</button>
-  <span class="note">Runs written by <code>run/runner.js</code> (results/&lt;date&gt;_&lt;name&gt;/). Everything stays in this browser; nothing is uploaded.</span>
-  <label class="note" title="Load results/current.js (written by the runner every generation) and refresh it every 30 s"><input type="checkbox" id="chkLive" checked> live</label> <span id="live" class="note"></span>
-  <span id="msg"></span>
-</header>
-<main>
- <div id="runsView">
-  <table id="runs"><thead></thead><tbody></tbody></table>
-  <div id="charts"></div>
- </div>
- <div id="ideasView" hidden>
-  <div class="note" id="ideasNote"></div>
-  <h2>Experiment queue <span class="note" id="qState"></span></h2>
-  <table id="qTable"><thead><tr><th>priority</th><th>job</th><th>question</th><th>track</th><th>kind</th><th>budget</th><th>status</th><th>result</th></tr></thead><tbody></tbody></table>
-  <h2>Open questions (ranked by expected payoff = impact × likelihood / cost)</h2>
-  <table id="qsTable"><thead><tr><th>#</th><th>id</th><th>question</th><th>impact</th><th>likelihood</th><th>cost</th><th>payoff</th><th>experiment</th></tr></thead><tbody></tbody></table>
-  <h2>Idea map <span class="filt" id="ideaFilt"></span></h2>
-  <table id="ideaTable"><thead><tr><th>id</th><th>area</th><th>idea</th><th>status</th><th>key evidence</th><th>why</th><th>rounds</th></tr></thead><tbody></tbody></table>
-  <h2>Recent queue results (results/QUEUE_LOG.md)</h2>
-  <div id="qlog">–</div>
- </div>
-</main>
-<script>
-'use strict';
-const $ = id => document.getElementById(id);
-const COLORS = ['#5fb3ff', '#4cd964', '#ffd34d', '#ff6b6b', '#c88cff', '#ff9f43', '#4dd2ff', '#f7f06d', '#ff6bd6', '#8dff6b'];
-const runs = new Map();   // key -> { key, name, rows, cols, summary, config, version, champions: [{ name, text }], show, color }
-function parseCSV(text) {
-  const lines = text.trim().split(/\r?\n/), cols = lines[0].split(',');
-  const rows = lines.slice(1).filter(Boolean).map(l => { const v = l.split(','), o = {}; cols.forEach((c, i) => { o[c] = v[i] === '' || v[i] == null ? null : isNaN(+v[i]) ? v[i] : +v[i]; }); return o; });
-  return { cols, rows };
-}
-function runOf(key) { if (!runs.has(key)) runs.set(key, { key, name: key, rows: [], cols: [], champions: [], show: true, color: COLORS[runs.size % COLORS.length] }); return runs.get(key); }
-async function loadFiles(files, fromDir) {
-  let n = 0, errs = [];
-  const list = [...files].filter(f => /\.(csv|json)$/i.test(f.name) && !/checkpoint\.json$/i.test(f.name));
-  const csvs = list.filter(f => /generations\.csv$/i.test(f.name));
-  for (const f of list) {
-    const parts = (f.webkitRelativePath || '').split('/');
-    let key, champ = false;
-    if (parts.length >= 2) { const i = parts.lastIndexOf('champions'); champ = i >= 0; key = parts.slice(0, champ ? i : parts.length - 1).join('/'); }
-    else key = csvs.length > 1 && /generations\.csv$/i.test(f.name) ? f.name + ':' + n : 'selected files';
-    if (/\.json$/i.test(f.name) && !champ && parts.length < 2 && /^(gen_\d+|champion_final)\.json$/i.test(f.name)) champ = true;
-    try {
-      const text = await f.text(), r = runOf(key);
-      if (/generations\.csv$/i.test(f.name)) { const p = parseCSV(text); r.rows = p.rows; r.cols = p.cols; n++; }
-      else if (/summary\.json$/i.test(f.name)) { r.summary = JSON.parse(text); r.name = r.summary.dir || r.summary.name || r.name; }
-      else if (/config\.json$/i.test(f.name)) { r.config = JSON.parse(text); if (!r.summary) r.name = r.config.name || r.name; }
-      else if (/version\.json$/i.test(f.name)) r.version = JSON.parse(text);
-      else if (champ) { JSON.parse(text); r.champions.push({ name: f.name, text }); }
-      else if (/index\.csv$/i.test(f.name)) {}
-    } catch (e) { errs.push(f.name + ': ' + e.message); }
-  }
-  for (const [k, r] of [...runs]) if (!r.rows.length && !r.summary) runs.delete(k);   // folders that are not runs (e.g. the results root)
-  for (const r of runs.values()) r.champions.sort((a, b) => a.name.localeCompare(b.name));
-  $('msg').textContent = errs.length ? 'Some files could not be read: ' + errs.join('; ') : `${runs.size} run(s) loaded.`;
-  render();
-}
-$('inDir').onchange = e => { loadFiles(e.target.files, true); e.target.value = ''; };
-$('inFiles').onchange = e => { loadFiles(e.target.files, false); e.target.value = ''; };
-$('btnClear').onclick = () => { runs.clear(); render(); $('msg').textContent = ''; };
-// hand a champion brain file to the growth viewer (same handoff as index.html's 'Open growth viewer') or to the arena
-function openChampion(text, where) {
-  const o = JSON.parse(text);
-  if (!o.developmental_genome) return alert('Not a brain file with a developmental genome.');
-  if (where === 'viewer') {
-    localStorage.setItem('spikingArena.viewer', JSON.stringify({ format: 'spiking-arena-viewer/v1', genome: o.developmental_genome, env: o.environment, envParams: o.envParams || {},
-      label: o.meta && o.meta.run ? `champion of ${o.meta.run} (gen ${o.meta.generation})` : 'champion', savedAt: new Date().toISOString() }));
-    window.open('viewer.html#arena', '_blank');
-  } else { localStorage.setItem('spikingArena.load', text); window.open('index.html#load', '_blank'); }
-}
-// v30 LIVE: results/current.js (window.BB_CURRENT, rewritten by run/runner.js every generation), re-injected every 30 s
-function applyCurrent() {
-  const c = window.BB_CURRENT; if (!c || !c.summary) { $('live').textContent = 'live: no results/current.js yet (start a run)'; return false; }
-  const r = runOf('live:' + c.summary.dir); r.summary = c.summary; r.config = c.config; r.name = c.summary.dir + ' (live)';
-  if (c.csv) { const p = parseCSV(c.csv); r.rows = p.rows; r.cols = p.cols; }
-  const t = new Date(c.writtenAt || c.summary.updatedAt);
-  $('live').textContent = `${c.summary.status === 'running' ? '● live' : 'last run ' + c.summary.status} · ${c.summary.dir} · gen ${c.summary.generations} · last updated ${t.toLocaleTimeString()}`;
-  render(); return true;
-}
-function pollCurrent() {
-  if (!$('chkLive').checked) return;
-  const old = document.getElementById('curScript'); if (old) old.remove();
-  const sc = document.createElement('script'); sc.id = 'curScript'; sc.src = 'results/current.js?t=' + Date.now();
-  sc.onload = applyCurrent; sc.onerror = () => { $('live').textContent = 'live: results/current.js not found'; };
-  document.head.appendChild(sc);
-}
-$('chkLive').onchange = pollCurrent;
-pollCurrent(); setInterval(pollCurrent, 30000);
-window.__dash = { runs, openChampion, loadFiles, applyCurrent, pollCurrent };
-const fmt = x => x == null ? '–' : typeof x === 'number' ? (Math.abs(x) >= 100 ? x.toFixed(0) : +x.toFixed(3)) : x;
-function render() {
-  const R = [...runs.values()];
-  $('runs').tHead.innerHTML = R.length ? '<tr><th>show</th><th>run</th><th>mode</th><th>status</th><th>gens</th><th>hours</th><th>champion</th><th>per task (raw, champion)</th><th>runtime</th><th>champions</th></tr>' : '';
-  const tb = $('runs').tBodies[0]; tb.innerHTML = '';
-  R.forEach((r, ri) => {
-    const s = r.summary || {}, c = s.champion || {}, last = r.rows[r.rows.length - 1] || {}, tasks = s.tasks || (r.config ? r.config.tasks.map(t => t.name) : []);
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td><input type="checkbox" ${r.show ? 'checked' : ''} title="Show this run in the charts"> <span class="sw" style="background:${r.color}"></span></td>` +
-      `<td title="${(r.config && r.config.description || '').replace(/"/g, '&quot;')}">${r.name}</td><td>${s.mode || (r.config && r.config.mode) || '–'}</td><td>${s.status || '–'}</td>` +
-      `<td>${s.generations != null ? s.generations : r.rows.length}</td><td>${fmt(s.hours != null ? s.hours : last.elapsed_s / 3600)}</td><td>${fmt(c.val != null ? c.val : last.champion_val)}</td>` +
-      `<td>${tasks.map((t, i) => `${t} ${fmt(c.raw ? c.raw[i] : last[t + '_champion'])}`).join(' · ')}</td><td>${s.runtime ? s.runtime + ' ×' + s.workers : '–'}</td><td class="champs"></td>`;
-    tr.querySelector('input').onchange = e => { r.show = e.target.checked; drawCharts(); };
-    const cell = tr.querySelector('.champs');
-    const pick = r.champions.filter(x => /final/.test(x.name)).concat(r.champions.filter(x => !/final/.test(x.name)).slice(-3));
-    if (!pick.length) cell.innerHTML = '<span class="note">none loaded</span>';
-    for (const ch of pick) { const lab = ch.name.replace(/\.json$/, '').replace('champion_', '').replace('gen_', 'gen ');
-      for (const [where, txt, tip] of [['viewer', '🌱', 'Open this champion in the growth viewer (viewer.html)'], ['arena', '▶', 'Watch this champion live in the arena (index.html)']]) {
-        const b = document.createElement('button'); b.textContent = `${txt} ${lab}`; b.title = tip; b.dataset.where = where; b.onclick = () => openChampion(ch.text, where); cell.append(b); } }
-    tb.append(tr);
-  });
-  drawCharts();
-}
-function chartList() {
-  const cols = new Set(); for (const r of runs.values()) for (const c of r.cols) cols.add(c);
-  const out = [['champion_val', 'Champion (validated, normalised: 1 = reference plan)'], ['best', 'Best of generation (normalised)'], ['mean', 'Population mean (normalised)']];
-  for (const c of cols) { const m = /^(.*)_champion$/.exec(c); if (m) out.push([c, `${m[1]}: champion raw fitness`]); }
-  for (const c of cols) { const m = /^(.*)_mean$/.exec(c); if (m && cols.has(m[1] + '_best')) out.push([m[1] + '_best', `${m[1]}: best raw fitness of generation`]); }
-  for (const [c, t] of [['novelty_mean', 'Novelty (population mean)'], ['archive', 'Novelty archive size'], ['coverage', 'MAP-Elites coverage'], ['qd_score', 'MAP-Elites QD score'], ['ticks_per_s', 'Throughput (ticks/s)']])
-    if (cols.has(c) && [...runs.values()].some(r => r.rows.some(x => x[c] != null))) out.push([c, t]);
-  return out;
-}
-function drawCharts() {
-  const host = $('charts'); host.innerHTML = '';
-  const R = [...runs.values()].filter(r => r.show && r.rows.length);
-  if (!R.length) { host.innerHTML = runs.size ? '<div class="note">No generations to plot yet.</div>' : '<div class="note">Open a results folder (or files) to see the runs.</div>'; return; }
-  for (const [col, title] of chartList()) {
-    const series = R.map(r => ({ r, pts: r.rows.filter(x => typeof x[col] === 'number').map(x => [x.gen, x[col]]) })).filter(s => s.pts.length);
-    if (!series.length) continue;
-    const box = document.createElement('div'); box.className = 'chart'; box.innerHTML = `<h3>${title}</h3>`; const cv = document.createElement('canvas'); box.append(cv); host.append(box);
-    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 440, H = 190; cv.width = W * dpr; cv.height = H * dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const s of series) for (const [x, y] of s.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-    if (x1 === x0) x1 = x0 + 1; if (y1 === y0) { y1 += 0.5; y0 -= 0.5; }
-    const pl = 44, pr = 8, pt = 6, pb = 18, X = x => pl + (x - x0) / (x1 - x0) * (W - pl - pr), Y = y => pt + (1 - (y - y0) / (y1 - y0)) * (H - pt - pb);
-    c.fillStyle = '#8a919c'; c.font = '10px system-ui'; c.strokeStyle = '#2a2e36';
-    for (let k = 0; k <= 4; k++) { const y = y0 + (y1 - y0) * k / 4; c.beginPath(); c.moveTo(pl, Y(y)); c.lineTo(W - pr, Y(y)); c.stroke(); c.fillText(fmt(y), 2, Y(y) + 3); }
-    c.fillText('gen ' + x0, pl, H - 4); c.textAlign = 'right'; c.fillText('gen ' + x1, W - pr, H - 4); c.textAlign = 'left';
-    for (const s of series) { c.strokeStyle = s.r.color; c.lineWidth = 1.6; c.beginPath(); s.pts.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke();
-      if (s.pts.length === 1) { c.fillStyle = s.r.color; c.beginPath(); c.arc(X(s.pts[0][0]), Y(s.pts[0][1]), 3, 0, 7); c.fill(); } }
-  }
-}
-window.addEventListener('resize', drawCharts);
-render();
+<div id="tip"></div>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">
+        <span>ComputeLab Offline Research Dashboard</span>
+        <span>•</span>
+        <span>Runs 8 → 60</span>
+        <span>•</span>
+        <span id="seedCount">760 Fresh Untouched Seeds</span>
+        <span>•</span>
+        <a href="./viewer.html" target="_blank">🧠 Open "Watch a brain Grow" Viewer ↗</a>
+      </div>
+      <h1>Biologically Grounded Spiking Models &amp; Empirical Progress</h1>
+      <p class="sub">Direct held-out cohort metrics (zero fabricated or extrapolated numbers). Hover any bar, point, or curve for exact seed block, wall-stuck %, and paired wins.</p>
+    </div>
+    <nav class="nav" role="tablist">
+      <button class="btn active" data-tab="horizon">Latest (R56, R48–54)</button>
+      <button class="btn" data-tab="trajectories">Core Trajectories</button>
+      <button class="btn" data-tab="stretching">Resolution Stretching (8 Cohorts)</button>
+      <button class="btn" data-tab="frontiers">Attention, Reversal &amp; Cross-Task</button>
+      <button class="btn" data-tab="ledger">All Models &amp; Queue</button>
+    </nav>
+  </header>
 
-// R38 IDEAS tab: results/ideas.js (window.BB_IDEAS, run/ideas.js) and results/queue.js (window.BB_QUEUE, run/queue.js), re-injected every 30 s
-const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const badge = st => `<span class="st st-${esc(String(st).split(' ')[0])}">${esc(st)}</span>`;
-let ideaFilter = 'all';
-function inject(id, src, cb) { const o = document.getElementById(id); if (o) o.remove(); const sc = document.createElement('script'); sc.id = id; sc.src = src + '?t=' + Date.now(); sc.onload = cb; sc.onerror = cb; document.head.appendChild(sc); }
-function renderIdeas() {
-  const I = window.BB_IDEAS, Q = window.BB_QUEUE;
-  $('ideasNote').textContent = (I ? `${I.ideas.length} ideas, ${I.questions.length} open questions (results/ideas.js, ${new Date(I.writtenAt).toLocaleString()}). ` : 'results/ideas.js not found (run: node run/ideas.js). ') +
-    (Q ? `Queue updated ${new Date(Q.updatedAt).toLocaleTimeString()}.` : 'results/queue.js not found (start run_queue.bat).');
-  if (I) {
-    const sts = ['all', ...new Set(I.ideas.map(i => i.status))];
-    $('ideaFilt').innerHTML = sts.map(s => `<button data-f="${s}" class="${s === ideaFilter ? 'on' : ''}">${s}${s === 'all' ? '' : ' ' + I.ideas.filter(i => i.status === s).length}</button>`).join('');
-    $('ideaFilt').querySelectorAll('button').forEach(b => b.onclick = () => { ideaFilter = b.dataset.f; renderIdeas(); });
-    $('ideaTable').tBodies[0].innerHTML = I.ideas.filter(i => ideaFilter === 'all' || i.status === ideaFilter).map(i => `<tr><td>${esc(i.id)}</td><td>${esc(i.area)}</td><td>${esc(i.title)}</td><td>${badge(i.status)}</td><td>${esc(i.evidence)}</td><td>${esc(i.why)}</td><td>${esc(i.rounds.join(', '))}</td></tr>`).join('');
-    $('qsTable').tBodies[0].innerHTML = I.questions.map((q, k) => `<tr><td>${k + 1}</td><td>${esc(q.id)}</td><td>${esc(q.q)}</td><td>${q.impact}</td><td>${q.likelihood}</td><td>${q.cost}</td><td><b>${q.payoff}</b></td><td>${esc(q.experiment)}</td></tr>`).join('');
+  <div class="live-banner" id="univ-v4-handoff">
+    <div>
+      <b>UMSB v4 frozen evaluation</b>
+      <span class="mono">960 lives · physics gate 6/6 · zero NaNs and hard clips</span>.
+      MultiCue scored <span class="mono">14.19 → 25.06 → 30.50 → 24.13 → 30.00</span> at 64–1024 neurons.
+      Genesis drifting thermotaxis trailed both random and static reflex at all four tested sizes on the 1005–1008 panel.
+      <a href="./run/univ_proof_v4_results.json">Proof-suite data</a> ·
+      <a href="./run/umsb_on_genesis_worlds_results.json">Genesis cross-benchmark</a>
+    </div>
+  </div>
+
+  <div class="live-banner" id="univ-run60">
+    <div>
+      <span class="pulse"></span>
+      <b>RUN 60 FROZEN UMSB v3 7-PILLAR BREAKTHROUGH (<span class="mono">6501..6516</span>, 960 lives)!</b>
+      Frozen 8-scalar local rules (<span class="mono">sc.univGrow=1, pl.univLearn=1</span>, exact ±1-substep LIF AND-gates, Mg²⁺ NMDA, dendritic min-parent broadcast centering, symmetric critic, calibrated phasic GPi WTA):
+      <b>4/4 Pre-Existing Envs Solved</b> (<span class="mono" style="color:var(--c2)">bandit_fix 99.0% 16/16 · bandit_sw 88.2% bl 16/16 · cue_rand 94.4% 16/16 · recall4_rand 65.6% 16/16</span>) ·
+      <b>Thermotaxis POSITIVE OVERALL</b> (<span class="mono" style="color:var(--c2)">+56.4, H2 +114.4, 5.32× zone time, 16/16</span>) ·
+      <b>Strictly Monotonic 8× Scale N=64→512</b> on BOTH <span class="mono">Bug (+13.1→+21.8)</span> &amp; <span class="mono">MultiCue (+7.3→+28.9; +22.0@1024)</span>, <span class="mono">Q=0.59–0.76, nan=0, clips=0</span> ·
+      <b>Beat all 4 controls on Bug normal (+17.9) &amp; hard (−9.6)</b> ·
+      <b>Unseen bodies</b> (<span class="mono">sperry +19.4 16/16, hover4 +16.5 15/16, tripod +15.7 15/16, jet +5.0</span>) ·
+      <b>Honest remaining gaps:</b> <span class="mono">delayed_beacon</span> null (<span class="mono">+0.5</span>), <span class="mono">MultiCue</span> dip at <span class="mono">N=1024</span> ·
+      <a href="./run/univ_proof_v3_results.json">Full 960-life record</a>
+    </div>
+    <div style="color:var(--muted);font-size:11.5px">Synced: <b style="color:var(--text)">2026-12-20 CT</b></div>
+  </div>
+
+  <div class="live-banner" id="univ-run59">
+    <div>
+      <span class="pulse"></span>
+      <b>RUN 59 FROZEN UMSB v2 7-PILLAR PROOF (<span class="mono">6401..6416</span>, 960 lives) — Tradeoff / Partial Breakthrough!</b>
+      Same frozen 8-scalar local rules (<span class="mono">sc.univGrow=1, pl.univLearn=1</span>, 3-layer NMDA/AND-gate micro-columns, D1−D2 push-pull, CaMKII-PP1, phasic GPi WTA):
+      <b>4/4 Pre-Existing Untouched Envs</b> (<span class="mono" style="color:var(--c2)">bandit_fix 81.7% 16/16 · bandit_sw 73.0% blockLate 16/16 · cue_rand 57.7% 15/16 · recall4_rand 32.4% 13/16</span>) ·
+      <b>Thermotaxis H2 POSITIVE</b> (<span class="mono" style="color:var(--c2)">+20.72, 3.03× zone time, 16/16</span>) ·
+      <b>16× Scale N=64..1024</b> (<span class="mono">MultiCue +8.6→+23.1 [dip +16.6@512], Q=0.59–0.74, nan=0, clips=0</span>) ·
+      <b>4/4 Unseen Bodies</b> ·
+      <b>Honest tradeoff vs R58 v1:</b> Bug <span class="mono">normal +11.6</span> (vs +18.9), <span class="mono">hard −12.1</span> (vs −5.7), <span class="mono">delayed_beacon</span> weak (<span class="mono">+0.6..+1.7</span>) ·
+      <a href="./run/univ_proof_v2_results.json">Full 960-life record</a>
+    </div>
+    <div style="color:var(--muted);font-size:11.5px">Synced: <b style="color:var(--text)">2026-12-20 CT</b></div>
+  </div>
+
+  <div class="live-banner" id="univ-run58">
+    <div>
+      <span class="pulse"></span>
+      <b>RUN 58 FROZEN UNIVERSAL MODULAR SPIKING BRAIN CONFIRMED (<span class="mono">6301..6316</span>, 704 lives)!</b>
+      Frozen 8-scalar local rules (<span class="mono">sc.univGrow=1, pl.univLearn=1</span>, zero coordinates/body wiring):
+      <b>Monotonic 8× scaling</b> on 66-sensor 8-cue world (<span class="mono" style="color:var(--c2)">+7.63 → +18.75 → +24.63 → +30.06</span>, <span class="mono">Q=0.65–0.82</span>, <span class="mono">nan=0, clips=0</span>) ·
+      <b>4/4 unseen bodies</b> (<span class="mono">omni_tripod +11.4, inertial_jet +16.9, hover4_scrambled +12.1, sperry_inv_swap +18.4</span>) ·
+      <b>Unseen non-foraging tasks</b> (<span class="mono">thermotaxis 2.37× zone time 14/16, switching_hazard +12.3 15/16</span>; honest null on 60-tick vanished-cue XOR <span class="mono">delayed_beacon</span>) ·
+      <b>Beat all 4 controls</b> on Bug normal &amp; hard ·
+      <a href="./run/univ_proof_results.json">Full 704-life record</a>
+    </div>
+    <div style="color:var(--muted);font-size:11.5px">Synced: <b style="color:var(--text)">2026-12-19 CT</b></div>
+  </div>
+
+  <div class="live-banner" id="bob-maturation">
+    <div>
+      <b>WS-9 local maturation survived a tick.</b> Repeated signed updates changed the test connection from 10.00 to 9.92 at the end of tick 48. Off, single-window and alternating requests stayed at 10.00.
+      <a href="./run/bob_maturation_probe_record.json">Tick-survival probe</a>
+    </div>
+  </div>
+
+  <div class="live-banner" id="bob-plastic-progress">
+    <div>
+      <b>T-6 progress screen: mixed (uses designed parts).</b> Flash wall pinning 7.49% to 3.70% (shuffle 5.61%). Flip score -21 to 4. Swapped-color score 59 to 19.
+      <a href="./run/bob_progress_t6_record.json">T-6 results</a>
+      <p><b>Hybrid 4 progress screen: mixed (uses designed parts).</b> Flash wall pinning 8.81% to 10.96% (shuffle 7.82%). Flip score 11.5 to -49. Predator arena score 30 to 59.5 (shuffle 55).
+      <a href="./run/bob_progress_h4_record.json">Hybrid 4 results</a></p>
+    </div>
+  </div>
+
+  <div class="live-banner">
+    <div>
+      <b>WS-9 progress learning screen missed.</b> Flash wall pinning averaged 94.21% across gain 0, 0.25, 0.5, and 1. The six-world audit also tied time shuffle. Fixed exploration restored 21.64% wiring in a separate flash diagnostic, with identical behavior across the three arms.
+      On diagnostic seed 9025, 99.992% of progress-update magnitude went to weights that were back at their pre-tick values by tick end.
+      <a href="./run/bob_progress_diagnostic.svg">Episode traces</a> · <a href="./run/bob_progress_audit_record.json">Six-world record</a> · <a href="./run/bob_progress_trace_record.json">Weight restoration diagnostic</a>
+    </div>
+  </div>
+
+  <div class="live-banner">
+    <div>
+      <span class="pulse"></span>
+      <b>RUN 56 PURE-GROWN BENCHMARK CONFIRMED (760 SEEDS)!</b> 100% grown lines beat <b>BOTH</b> hand-built yardsticks (<span class="mono">v3h &amp; T-6</span>) on <b>3/4 regimes</b> (<span class="mono" style="color:var(--c2)">WallScaff +129.3 normal · 0-Wire WS-9 +72.3 flip · Genome4S −21.3 hard</span>) · <a href="./viewer.html" target="_blank"><b>Open Viewer ↗</b></a>
+    </div>
+    <div style="color:var(--muted);font-size:11.5px">Last synced: <b style="color:var(--text)">2026-11-30 15:35 CT</b> · <b style="color:var(--c2)">760 untouched seeds</b></div>
+  </div>
+
+  <section class="kpis">
+    <div class="kpi">
+      <div class="kpi-lbl">100% Grown Normal &amp; Flip Peaks</div>
+      <div class="kpi-val" style="color:var(--c2)">+129.3 / +72.3</div>
+      <div class="kpi-note">R56 16-seed 12 rd: WallScaff_0W normal (13/16 vs v3h/T6) · WS9_0W flip (16/16!)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Hard Predator (12–20 Rd Peak)</div>
+      <div class="kpi-val" style="color:var(--c1)">+11.1 / +24.8</div>
+      <div class="kpi-note">R54 BorderOnly +11.1 (uses designed parts) · R56 Genome4S beat v3h/T6 16/16 · R50 20 rd</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Resolution Stretching (8 Cohorts)</div>
+      <div class="kpi-val" style="color:var(--c4)">70.8%</div>
+      <div class="kpi-note">272 / 384 paired wins · 128 fresh seeds (incl. 100% Genome-Grown)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Double-Flip &amp; Alien-Body Mastery</div>
+      <div class="kpi-val" style="color:var(--c3)">+125.5 / 96.5%</div>
+      <div class="kpi-note">R50 T6 MultiBite (c0→c1→c0) · R27 WS-9 Sperry 180° Eyes</div>
+    </div>
+  </section>
+
+  <!-- TAB 1 (DEFAULT): LATEST (RUNS 56, 48, 50-54) -->
+  <section id="tab-horizon" class="tab-panel active">
+    <div class="stack">
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Gate-0 write-erasure screen</h2>
+            <p>The legacy fixture retained <b>10.4%</b> of differential writes with the brakes on. Removing them retained <b>100%</b> and raised positive versus neutral weights to <b>12.21×</b> (limit 2×). Separate group budgets ran and cut survival from <b>27.1% to 19.9%</b> in the two-group fixture. The spatial fixture uses one anonymous output group to preserve the opponent rule.</p>
+            <p>All eight fast/slow settings missed the <b>50% write-survival bar</b> on 32 tuning seeds. The historical profile retained 0.5–9.0%. In the grown-line proxy, the B2 valence control also lacked positive separation.</p>
+            <p><code>wConsol</code> reduced anchor movement by <b>67%</b> and failed directional credit, noisy cues, and scaling. Glial consolidation reversed valence separation in the grown-line proxy. Every arm stopped at Gate-0, with zero arena seeds used.</p>
+            <p>In the separate 12-seed PURE_ac050 arena ablation, turning off <code>gliaConsol</code> cut poison <b>5.5%</b> in hard and <b>6.7%</b> in predator against a 15% bar for both. Six-world score was 24.15 with consolidation and 23.72 without it.</p>
+            <p>On SCREEN-S2, raw reward failed against the installed lr150 TD critic. Six-world score fell <b>26.96</b> on PURE_ac050 and <b>0.08</b> on PURE_zero. Hard-world poison rose on both bodies.</p>
+            <p>With lr150 on PURE_ac050, poison bites per round rose after birth and later eased. In <code>lab_hard</code> they went <b>1.50 → 6.25 → 4.00</b>, and in <code>arena_predator</code> they went <b>2.00 → 5.00 → 3.25</b> (round 1 → peak → round 8, four tuning seeds).</p>
+            <p>On the same four seeds with learning off from birth, round 1 to round 2 poison bites rose from <b>3.25 to 10.25</b> in hard and <b>3.75 to 5.75</b> in predator. All four seeds in both worlds showed the rise.</p>
+            <p>Round 2 with synaptic learning off brought faster movement and less time near poison in both worlds. Food respawns and the worlds reset each round. Glial state carries between rounds in both harnesses.</p>
+            <p>In the four-life lr150 credit audit, TD was negative on <b>117/117</b> poison-bite ticks. Normalization canceled nearly all aligned motor writes. At the next round start, net alignment was <b>1.08%</b> away from food and <b>2.21%</b> near food.</p>
+            <p>GPT T10 tested the existing normalization knobs on 12 reusable tuning seeds per world. The weaker normalization settings did not consistently accelerate food-vs-poison discrimination with stable sampled weights. lab_hard lr150 1.82 → 2.40, loose_cap 1.19 → 1.80, sender_off 0.82 → 0.70, both 0.65 → 0.77 / arena_predator lr150 1.57 → 2.11, loose_cap 1.22 → 1.80, sender_off 0.76 → 0.71, both 0.65 → 0.63. <a href="../search/runs/t10_normalization/finding.md">Screen results</a></p>
+            <p>With slow rate homeostasis, the stock receiver cap preserved <b>99.85%</b> of the negative motor write still present at tick 20 with the cap bypassed. Both branches retained about a quarter of the initial clipped write. <a href="../search/runs/rule_search/GPT_T16_receiver_cap_trace.md">T16 receiver-cap trace</a></p>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Run 56 (Gate-3 · 16 Seeds <span class="mono">[6105..6120]</span>) — 100% Pure Grown Full-Stack vs Hand-Built Yardsticks!</h2>
+            <p>Zero hand-wiring, zero intercalation: <b style="color:var(--c2)">WallScaff_0W_Full won normal_c0 (+129.3, 13/16 vs BOTH v3h &amp; T6!)</b>, <b style="color:var(--c1)">0-Wire WS9_0W_Full won flip_c0_c1 (+72.3, 16/16 vs v3h, 13/16 vs T6!)</b>, <b style="color:var(--c4)">GenomeGrown_4S won hard_predator (−21.3/−23.0, 16/16 vs v3h, 15–16/16 vs T6, 9.6% stk!)</b>; honest gap on <span class="mono">flash_garden</span> (<span class="mono">T6 +50.3</span> leads → Run 55 target!).</p>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="pill active" data-r56="score">12-Rd Score</button>
+            <button class="pill" data-r56="r912">Late R9–12</button>
+            <button class="pill" data-r56="stuck">Stuck %</button>
+          </div>
+        </div>
+        <div id="chart-r56"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Run 54 historical yardstick (16 seeds <span class="mono">[5505..5520]</span>) — uses designed parts</h2>
+            <p><span class="mono">HD_BorderPlace</span> was an honest null on 16 seeds (<span class="mono">act 31–34%</span>), while pure Run 53 <b style="color:var(--c2)">HD_Place_Raw replicated shoot +47.0 (+5.8 vs Base, +7.6 across 32 seeds!)</b> &amp; <b style="color:var(--c3)">BorderOnly_Ctrl hit +11.1 on hard_predator</b> (16-seed 12-rd peak!).</p>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="pill active" data-r54="score">12-Rd Score</button>
+            <button class="pill" data-r54="r912">Late R9–12</button>
+            <button class="pill" data-r54="stuck">Stuck %</button>
+          </div>
+        </div>
+        <div id="chart-r54"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Run 48 (Gate-3 · 16 Seeds <span class="mono">[4905..4920]</span>) — Superadditive Flash-Memory Resonance Confirmed!</h2>
+            <p><span class="mono">Resonate_Theta_Full</span> (<span class="mono">u + 8 Hz</span>) won <b style="color:var(--c2)">flash_garden +49.0 (11/16, R9–12 stk 22.2%→9.7%!, PLV 0.79)</b> &amp; <b style="color:var(--c2)">shoot +45.0 (9/16, R9–12 +16.1 vs +11.0, +6.8 vs AntiPh)</b>; honest Gate-3 correction on continuous <span class="mono">hard_predator</span> (<span class="mono">+7.9 vs Base +9.7</span>).</p>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="pill active" data-r48="score">12-Rd Score</button>
+            <button class="pill" data-r48="r912">Late R9–12</button>
+            <button class="pill" data-r48="stuckLate">R9–12 Stuck %</button>
+          </div>
+        </div>
+        <div id="chart-r48"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Run 53 (Gate-3 · 16 Seeds <span class="mono">[5405..5420]</span>) — Allocentric Cognitive Map Confirmed!</h2>
+            <p>16-neuron LIF <span class="mono">HD</span> compass (<span class="mono">hdCos=0.88–0.89</span> over 864k ticks, ZERO oracle!): <span class="mono">HD_Place_Map</span> swept Base (<b>+4.6</b>, 3/3) &amp; Shuf (<b>+3.4</b>, 3/3; <b style="color:var(--c2)">shoot +41.6, 11/16!</b>); <span class="mono">Attract_Inv</span> hit <b style="color:var(--c3)">shoot +46.2 / hard +9.2 (stk 15.1%!)</b> by steering away from unvisited walls → Run 54!</p>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="pill active" data-r53="score">12-Rd Score</button>
+            <button class="pill" data-r53="r912">Late R9–12</button>
+            <button class="pill" data-r53="stuckLate">R9–12 Stuck %</button>
+          </div>
+        </div>
+        <div id="chart-r53"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>Run 50 — 20-Round (30k-Tick) Learning Curves</h2>
+              <p>4-round block totals (<span class="mono">R1–4 → R17–20</span>, seeds <span class="mono">[5101..5104]</span>). Reveals late phase transitions &amp; saturation.</p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:4px">
+              <button class="pill active" data-r50="hard_predator">Hard Pred</button>
+              <button class="pill" data-r50="double_flip">Double Flip</button>
+              <button class="pill" data-r50="normal_c0">Normal c0</button>
+              <button class="pill" data-r50="flash_garden">Garden</button>
+              <button class="pill" data-r50="shoot_predator_flash">Shoot</button>
+              <button class="pill" data-r50="stuck_creep">Stuck Creep %</button>
+            </div>
+          </div>
+          <div id="chart-r50"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>Run 51 (Gate-3 · 16 Seeds) — Hippocampal SWR Replay vs Wake &amp; Shuf</h2>
+              <p>16 untouched seeds (<span class="mono">[5205..5220]</span> × 12 rd). <span class="mono">SWR_Only</span> confirmed on <span class="mono">T6</span> hard &amp; garden (<b style="color:var(--c2)">22/32 vs Wake, 25/32 vs Shuf!</b>); exposed 4S L3 stuck creep (<span class="mono">21.7%→30.5%</span> → Run 52 <span class="mono">iSTDP</span>).</p>
+            </div>
+            <div style="display:flex;gap:4px">
+              <button class="pill active" data-r51="score">12-Rd Score</button>
+              <button class="pill" data-r51="r912">Late R9–12</button>
+              <button class="pill" data-r51="r14">Early R1–4</button>
+            </div>
+          </div>
+          <div id="chart-r51"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Run 52 (Gate-3 · 16 Seeds <span class="mono">[5305..5320]</span>) — Hasselmo Phasic <span class="mono">ACh</span> Switch Confirmed!</h2>
+            <p><span class="mono">ACh_Switch</span> swept <span class="mono">ACh_Inv_Ctrl</span> on <b>3/3 regimes (28/48)</b> &amp; lifted late <span class="mono">R9–12</span> on <b>3/3 regimes</b> vs Base (<b style="color:var(--c2)">garden +48.8 12/16</b>, <b style="color:var(--c2)">shoot +42.3 [R9–12 +11.7 vs +6.5!]</b>, <b style="color:var(--c2)">hard R9–12 +9.4 vs +7.3</b>).</p>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="pill active" data-r52="score">12-Rd Score</button>
+            <button class="pill" data-r52="r912">Late R9–12</button>
+            <button class="pill" data-r52="stuckLate">R9–12 Stuck %</button>
+          </div>
+        </div>
+        <div id="chart-r52"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Run 49 — Threat-Preserving Attention (<span class="mono">pl.attnWta</span>, 16 Seeds <span class="mono">[5001..5016]</span>)</h2>
+            <p>Amygdala threat pop-out (<span class="mono">Val &lt; −0.04 → 1.10×</span>) + divisive appetitive normalization cured Run 43's poison blinding (<span class="mono">0/16 → 12/16</span> on T6 hard!).</p>
+          </div>
+        </div>
+        <div id="chart-r49-home"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: CORE TRAJECTORIES -->
+  <section id="tab-trajectories" class="tab-panel">
+    <div class="stack">
+      <div class="grid2">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>1. Foraging Score &amp; Wall-Stuck Evolution</h2>
+              <p>2D Glia, Callosal Symmetry, &amp; 0-Wire WallScaff lifted foraging 3× while cutting stuck 4×.</p>
+            </div>
+            <div style="display:flex;gap:4px">
+              <button class="pill active" data-c1="score">Score</button>
+              <button class="pill" data-c1="stuck">Stuck %</button>
+            </div>
+          </div>
+          <div id="chart-foraging"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>2. Hard Predator Survival Evolution (8-Rd Cohorts)</h2>
+              <p>From <span class="mono">−23.0</span> (<span class="mono">v3h</span>) across zero to <span class="mono">+2.8</span> (<span class="mono">Stretch_3S</span>) &amp; <span class="mono">+2.6</span> (<span class="mono">pl.devStretch</span> 15/16).</p>
+            </div>
+            <div style="display:flex;gap:4px">
+              <button class="pill active" data-c2="total">Total</button>
+              <button class="pill" data-c2="r58">Late R5–8</button>
+            </div>
+          </div>
+          <div id="chart-predator"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>3. The 0-Wire Self-Wiring Trajectory (0 Birth Visual Wires → Beating Prewired Ceiling)</h2>
+            <p>Sparse connectomes carved live via 2-trail callosal stigmergy, CD47 pruning, &amp; MMP-9 critical-period reopening.</p>
+          </div>
+        </div>
+        <div id="chart-0wire"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: RESOLUTION STRETCHING -->
+  <section id="tab-stretching" class="tab-panel">
+    <div class="stack">
+      <div class="grid2">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>4. Stretched Cortex vs Deep-From-Birth (Paired 16-Seed Cohorts)</h2>
+              <p>Every bar compares identical architecture staged via <span class="mono">pl.devStretch</span> against all layers awake at tick 0.</p>
+            </div>
+            <div style="display:flex;gap:4px">
+              <button class="pill active" data-cs="all">All</button>
+              <button class="pill" data-cs="hard">Hard</button>
+              <button class="pill" data-cs="garden">Garden</button>
+              <button class="pill" data-cs="shoot">Shoot</button>
+            </div>
+          </div>
+          <div id="chart-stretch-paired"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>5. Replication Consistency Across 8 Independent Cohorts (128 Seeds)</h2>
+              <p>Grand total: <b style="color:var(--c2)">272 / 384 (70.8%)</b> paired wins — including 100% native <span class="mono">growCell()</span> 4-stage DNA (R44a/b).</p>
+            </div>
+          </div>
+          <div id="chart-cohorts"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>6. Mechanistic Ablations &amp; Genome-Grown Wall-Stuck Breakthrough</h2>
+            <p>Proving radial-glia scaffolding, tract-restricted delays, and Run 44b's <span class="mono">T7</span> receptor balance (<span class="mono">4.7%</span> all-time low garden stuck).</p>
+          </div>
+        </div>
+        <div id="chart-ablations"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: STRESS-TESTS & CROSS-TASK -->
+  <section id="tab-frontiers" class="tab-panel">
+    <div class="stack">
+      <div class="grid2">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>7. Alien-Body Invariance (Run 27, <span class="mono">[2801..2816]</span>)</h2>
+              <p>0-Wire <span class="mono">WS-9</span> retains 93%–96.5% under Sperry 180° Eyes &amp; Swapped Wheels while prewired brains collapse.</p>
+            </div>
+          </div>
+          <div id="chart-alien"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>8. Stability–Plasticity Reversal (<span class="mono">normal_c0</span> vs Post-Flip <span class="mono">R5–8</span>)</h2>
+              <p>Multi-Bite <span class="mono">LC-NE</span> MMP-9 (<span class="mono">pl.gliaResetGate=0.85</span>) achieves peak reversal (<span class="mono">+16.2 R58 / +16.1 R78</span>) with 0% stable loss.</p>
+            </div>
+          </div>
+          <div id="chart-reversal"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>9. Cross-Task &amp; Modality Generalization (Shoot, Lesions, SeqChoice, Bandit, Text)</h2>
+            <p>Best ComputeLab models vs domain baselines across 6 distinct tasks and architectures.</p>
+          </div>
+        </div>
+        <div id="chart-crosstask"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: ALL MODELS & QUEUE LEDGER -->
+  <section id="tab-ledger" class="tab-panel">
+    <div class="card">
+      <div class="toolbar">
+        <div style="display:flex;flex-wrap:wrap;gap:5px" id="ledgerFilters">
+          <button class="pill active" data-f="all">All (26)</button>
+          <button class="pill" data-f="breakthrough">Breakthroughs</button>
+          <button class="pill" data-f="horizon">Horizon &amp; Sleep</button>
+          <button class="pill" data-f="stretch">Stretching &amp; DNA</button>
+          <button class="pill" data-f="glia">Glia &amp; Attention</button>
+          <button class="pill" data-f="0wire">0-Wire</button>
+          <button class="pill" data-f="crosstask">Cross-Task &amp; Text</button>
+          <button class="pill" data-f="null">Honest Nulls</button>
+          <button class="pill" data-f="queue">Queued Next</button>
+        </div>
+        <input type="text" class="search" id="ledgerSearch" placeholder="Filter by run, flag, metric, or model..." />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Run</th>
+              <th>Status</th>
+              <th>Model / Mechanism</th>
+              <th>Seeds</th>
+              <th>Wires</th>
+              <th>Observed Headline Metrics</th>
+              <th>Key Takeaway</th>
+            </tr>
+          </thead>
+          <tbody id="ledgerBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ==================== VERIFIED EMPIRICAL DATASETS ====================
+  const R50_BLOCKS = ['R1–4', 'R5–8', 'R9–12', 'R13–16', 'R17–20'];
+  const R50_DATA = {
+    hard_predator: {
+      unit: 'pts / 4 rd', yMin: -16, yMax: 14,
+      series: [
+        { name: 'Cortex_4S_Attn (pl.devStretch+attnWta)', col: '#34d399', vals: [-7.3, 5.0, 10.8, 9.8, 6.5], tot: '+24.8', stk: '16%→24%→26%' },
+        { name: 'T6_MultiBite (1-Hop + LC-NE)',           col: '#38bdf8', vals: [-13.0, -1.3, 3.3, 6.0, 10.8], tot: '+5.8',  stk: '9%→10%→10%' },
+        { name: 'Cortex_4S_Base (pl.devStretch only)',    col: '#c084fc', vals: [-1.8, -4.3, 5.3, 2.5, 2.8],  tot: '+4.5',  stk: '8%→18%→22%' },
+        { name: 'GenomeGrown_4S (100% growCell DNA)',     col: '#f59e0b', vals: [-7.8, -4.0, -0.3, -3.8, -1.0],tot: '-16.8', stk: '7%→16%→19%' },
+      ]
+    },
+    double_flip: {
+      unit: 'pts / 4 rd (flip @ R5 & R13)', yMin: -30, yMax: 38, flipAt: [1, 3],
+      series: [
+        { name: 'T6_MultiBite (Gate=0.85, op=2.5)',       col: '#34d399', vals: [25.8, 21.0, 32.5, 20.0, 26.3], tot: '+125.5', stk: '8%→12%→16%' },
+        { name: 'Cortex_4S_MultiBite (Gate=0.45, op=2.8)',col: '#38bdf8', vals: [32.5, -19.0, -5.0, 23.8, 32.3],tot: '+64.5',  stk: '10%→30%→13%' },
+        { name: 'Cortex_4S_Base (Locked, op=0.0)',        col: '#f87171', vals: [32.5, -26.0, -16.0, 17.8, 19.3],tot:'+27.5',  stk: '10%→40%→30%' },
+      ]
+    },
+    normal_c0: {
+      unit: 'pts / 4 rd', yMin: 0, yMax: 46,
+      series: [
+        { name: 'T6_MultiBite',   col: '#34d399', vals: [25.8, 41.0, 38.3, 40.5, 36.5], tot: '+182.0', stk: '8%→12%→11%' },
+        { name: 'Cortex_4S_Base', col: '#38bdf8', vals: [32.5, 39.3, 32.5, 36.5, 34.0], tot: '+174.8', stk: '10%→17%→16%' },
+        { name: 'Cortex_4S_Attn', col: '#c084fc', vals: [25.8, 32.0, 32.3, 35.0, 28.3], tot: '+153.3', stk: '14%→31%→23%' },
+        { name: 'GenomeGrown_4S', col: '#f59e0b', vals: [11.3, 4.0, 5.0, 4.3, 3.0],     tot: '+27.5',  stk: '15%→22%→20%' },
+      ]
+    },
+    flash_garden: {
+      unit: 'pts / 4 rd', yMin: 0, yMax: 30,
+      series: [
+        { name: 'T6_MultiBite',   col: '#34d399', vals: [14.3, 23.3, 15.8, 26.0, 22.8], tot: '+102.0', stk: '5%→11%→9%' },
+        { name: 'Cortex_4S_Attn', col: '#38bdf8', vals: [17.3, 17.8, 18.0, 20.5, 17.0], tot: '+90.5',  stk: '9%→19%→13%' },
+        { name: 'Cortex_4S_Base', col: '#c084fc', vals: [14.8, 17.8, 16.3, 16.8, 20.0], tot: '+85.5',  stk: '10%→9%→12%' },
+        { name: 'GenomeGrown_4S', col: '#f59e0b', vals: [9.8, 11.0, 8.0, 8.0, 8.3],     tot: '+45.0',  stk: '3%→6%→6% (all-time low!)' },
+      ]
+    },
+    shoot_predator_flash: {
+      unit: 'pts / 4 rd', yMin: 0, yMax: 32,
+      series: [
+        { name: 'T6_MultiBite',   col: '#34d399', vals: [20.5, 18.8, 25.5, 22.3, 28.0], tot: '+115.0', stk: '8%→19%→10%' },
+        { name: 'Cortex_4S_Base', col: '#38bdf8', vals: [18.3, 16.5, 12.0, 13.8, 13.3], tot: '+73.8',  stk: '12%→26%→31%' },
+        { name: 'Cortex_4S_Attn', col: '#f87171', vals: [16.0, 7.5, 7.5, 7.0, 12.8],    tot: '+50.8',  stk: '11%→30%→36% (L3 drift!)' },
+      ]
+    },
+    stuck_creep: {
+      unit: 'wall-stuck % (lower is better)', yMin: 0, yMax: 42, labels: ['R1–4', 'R9–12', 'R17–20'],
+      series: [
+        { name: 'Cortex_4S_Attn · shoot_pred', col: '#f87171', vals: [11, 30, 36], tot: '3.3× creep!', stk: 'L3 saturation' },
+        { name: 'Cortex_4S_Base · shoot_pred', col: '#fb7185', vals: [12, 26, 31], tot: '2.6× creep',  stk: 'L3 saturation' },
+        { name: 'Cortex_4S_Attn · hard_pred',  col: '#f59e0b', vals: [16, 24, 26], tot: '1.6× creep',  stk: 'Post-R12 slip' },
+        { name: 'T6_MultiBite · hard_pred',    col: '#38bdf8', vals: [9, 10, 10],  tot: 'Flat!',       stk: '1-Hop immune' },
+        { name: 'GenomeGrown_4S · garden',     col: '#34d399', vals: [3, 6, 6],    tot: 'All-time low',stk: 'T7 balanced' },
+      ]
+    }
+  };
+
+  const R51_DATA = [
+    { lbl: 'T6 Hard',     wake: 7.0,  swr: 10.5, shuf: 4.4,  w14: -7.4, s14: -2.4, f14: -5.1, w912: 7.8,  s912: 6.4,  f912: 3.3,  wins: '11/16 vs Wake · 10/16 vs Shuf', note: 'CONFIRMED WIN! Slashed R1–4 losses (-7.4→-2.4) & poison (39.9→33.9)' },
+    { lbl: 'T6 Garden',   wake: 49.3, swr: 53.2, shuf: 39.0, w14: 12.9, s14: 13.3, f14: 10.2, w912: 17.6, s912: 22.1, f912: 15.6, wins: '11/16 vs Wake · 15/16 vs Shuf!', note: 'CONFIRMED WIN! R9–12 surged to +22.1; cut stuck 12.1%→10.6% & p 22.7→20.1' },
+    { lbl: 'T6 Shoot',    wake: 78.9, swr: 69.9, shuf: 61.9, w14: 21.4, s14: 14.6, f14: 15.9, w912: 28.6, s912: 27.4, f912: 22.3, wins: '5/16 vs Wake · 8/16 vs Shuf',    note: 'ShootWorld has zero poison penalty -> negative caught replay made T6 cautious' },
+    { lbl: '4S Hard',     wake: 10.9, swr: 6.7,  shuf: 0.4,  w14: -4.8, s14: -3.4, f14: -5.6, w912: 6.7,  s912: 3.8,  f912: 1.6,  wins: '6/16 vs Wake · 10/16 vs Shuf',   note: 'Wake hit ALL-TIME 16-seed 12-rd peak (+10.9)! SWR helped R1–4 (-3.4) & cgt (8.9) but accelerated L3 stuck (21.7%→30.5%)' },
+    { lbl: '4S Garden',   wake: 50.5, swr: 49.9, shuf: 41.4, w14: 13.2, s14: 14.6, f14: 13.6, w912: 19.5, s912: 17.9, f912: 12.7, wins: '6/16 vs Wake · 10/16 vs Shuf',   note: 'SWR lifted R1–4 (+14.6 vs +13.2), cut poison (14.1 vs 16.9) & late stuck (14.3% vs 16.9%)' },
+    { lbl: '4S Shoot',    wake: 43.1, swr: 36.1, shuf: 46.6, w14: 15.6, s14: 12.8, f14: 16.6, w912: 14.1, s912: 10.1, f912: 14.9, wins: '6/16 vs Wake · 7/16 vs Shuf',    note: 'Late L3 stuck 24.8%→26.8% motivates Run 52 homeostatic iSTDP!' },
+  ];
+
+  const R56_DATA = [
+    { lbl: 'normal_c0',     wsB: 125.8, wsF: 129.3, w9B: 96.8,  w9F: 99.4,  g4B: 16.0,  g4F: 32.8,  v3h: 101.8, t6: 96.7,
+      wsB9: 54.7, wsF9: 49.6, w9B9: 42.9, w9F9: 42.3, g4B9: 2.6,  g4F9: 9.6,  v3h9: 37.8,  t69: 38.6,
+      wsBs: 16.2, wsFs: 14.0, w9Bs: 38.6, w9Fs: 34.7, g4Bs: 20.5, g4Fs: 14.7, v3hs: 33.2,  t6s: 14.5,
+      note: 'WallScaff_0W_Full #1 (+129.3, 13/16 vs BOTH v3h & T6!); 0-Wire WS9_Full +99.4 beat T6; Genome4S_Full DOUBLED Base (+32.8 vs +16.0, 14/16, op=0.00!)' },
+    { lbl: 'flip_c0_c1',    wsB: 21.3,  wsF: 63.3,  w9B: 30.9,  w9F: 72.3,  g4B: 4.3,   g4F: 6.2,   v3h: -30.1, t6: 20.6,
+      wsB9: -4.2, wsF9: 23.8, w9B9: 5.8,  w9F9: 29.6, g4B9: -1.7, g4F9: -2.8, v3h9: -32.6, t69: 11.3,
+      wsBs: 19.9, wsFs: 17.8, w9Bs: 38.4, w9Fs: 41.2, g4Bs: 19.0, g4Fs: 17.7, v3hs: 33.5,  t6s: 17.7,
+      note: '100% 0-Wire WS9_Full #1 (+72.3, 16/16 vs v3h, 13/16 vs T6, 12/16 vs Base!) & WallScaff_Full #2 (+63.3, 15/16 vs Base, 16/16 vs v3h, 12/16 vs T6!)' },
+    { lbl: 'hard_predator', wsB: -54.2, wsF: -49.6, w9B: -23.1, w9F: -30.3, g4B: -21.3, g4F: -23.0, v3h: -81.0, t6: -44.4,
+      wsB9: -18.4,wsF9: -16.9,w9B9: -9.6, w9F9: -12.6,g4B9: -6.0, g4F9: -7.8, v3h9: -30.5, t69: -12.6,
+      wsBs: 14.8, wsFs: 15.9, w9Bs: 59.6, w9Fs: 48.8, g4Bs: 11.0, g4Fs: 9.6,  v3hs: 10.4,  t6s: 10.7,
+      note: 'GenomeGrown_4S #1 (−21.3/−23.0, lowest stk 9.6%, 16/16 vs v3h −81.0, 15–16/16 vs T6 −44.4!); WS9_0W ALSO beat BOTH yardsticks (14/16 vs T6!)' },
+    { lbl: 'flash_garden',  wsB: 29.4,  wsF: 25.8,  w9B: 6.7,   w9F: 13.6,  g4B: 25.4,  g4F: 25.6,  v3h: 34.1,  t6: 50.3,
+      wsB9: 7.8,  wsF9: 8.9,  w9B9: 3.3,  w9F9: 5.6,  g4B9: 8.3,  g4F9: 9.8,  v3h9: 12.9,  t69: 21.8,
+      wsBs: 24.1, wsFs: 24.5, w9Bs: 72.7, w9Fs: 66.6, g4Bs: 6.9,  g4Fs: 6.8,  v3hs: 15.9,  t6s: 8.3,
+      note: 'HONEST FRONTIER GAP: WS9_Full doubled Base (+13.6 vs +6.7, 11/16) & Genome4S_Full hit lowest stuck (6.8%), while hand-built T6 (+50.3) still leads dark-flash -> Run 55!' },
+  ];
+
+  const R54_DATA = [
+    { lbl: 'flash_garden',         base: 51.8, bp: 48.2, bo: 50.2, raw: 48.0, b912: 17.9, p912: 17.1, o912: 18.0, r912: 16.9, bStk: 14.7, pStk: 13.5, oStk: 11.8, rStk: 13.5, note: 'Base_4S_ACh hit +51.8 (16-seed peak!); BorderOnly_Ctrl hit lowest stuck (11.8% / R9–12 14.7%); HD_BorderPlace null (7/16)' },
+    { lbl: 'hard_predator',        base: 7.4,  bp: 5.3,  bo: 11.1, raw: 7.3,  b912: 5.1,  p912: 8.9,  o912: 6.5,  r912: 5.9,  bStk: 19.5, pStk: 18.3, oStk: 19.1, rStk: 18.6, note: 'BorderOnly_Ctrl hit ALL-TIME 16-seed 12-rd hard_predator peak (+11.1, R1–4 -1.2, p=23.3); HD_BorderPlace R9–12 +8.9 but overall null' },
+    { lbl: 'shoot_predator_flash', base: 41.2, bp: 38.7, bo: 31.9, raw: 47.0, b912: 12.8, p912: 10.4, o912: 6.3,  r912: 13.6, bStk: 20.0, pStk: 21.7, oStk: 21.6, rStk: 21.0, note: '2ND 16-SEED REPLICATION: Pure Run 53 HD_Place_Raw hit +47.0 (+5.8 vs Base, +15.1 vs BorderOnly; 32-seed combined +44.3 vs +36.7 = +7.6 pts!)' },
+  ];
+
+  const R48_DATA = [
+    { lbl: 'flash_garden',         base: 46.6, res: 46.4, th: 44.6, full: 49.0, ap: 47.4, b912: 15.6, r912: 17.4, t912: 16.4, f912: 19.0, a912: 17.7, bStk: 22.2, rStk: 17.9, tStk: 18.2, fStk: 9.7,  aStk: 16.8, note: 'SUPERADDITIVE WIN: Res+Theta +49.0 (11/16 = 68.8%!, R9–12 +19.0, R9–12 stuck SLASHED 22.2%→9.7% [-56%!], PLV 0.38→0.79!)' },
+    { lbl: 'shoot_predator_flash', base: 44.8, res: 45.1, th: 37.3, full: 45.0, ap: 38.2, b912: 11.0, r912: 12.6, t912: 12.4, f912: 16.1, a912: 12.3, bStk: 30.9, rStk: 29.4, tStk: 33.1, fStk: 27.5, aStk: 30.5, note: 'Res+Theta won 9/16 vs Base (+45.0), surged R9–12 +16.1 vs +11.0 (+46%!), lowest stuck (20.5%), & beat AntiPhase +38.2 by +6.8!' },
+    { lbl: 'hard_predator',        base: 9.7,  res: 7.6,  th: 5.8,  full: 7.9,  ap: 9.1,  b912: 8.4,  r912: 5.0,  t912: 5.1,  f912: 6.9,  a912: 5.0,  bStk: 18.9, rStk: 26.1, tStk: 22.7, fStk: 22.2, aStk: 24.9, note: 'HONEST GATE-3 CORRECTION: fixed 24-tick theta trough added lag to fast continuous predators (+7.9 vs Base +9.7; fewest catches 9.6)' },
+  ];
+
+  const R53_DATA = [
+    { lbl: 'flash_garden',         base: 46.9, hd: 48.8, shuf: 47.9, att: 47.6, b912: 16.0, h912: 18.0, s912: 19.3, a912: 16.7, bStk: 16.8, hStk: 15.0, sStk: 17.8, aStk: 17.6, note: 'CONFIRMED: HD_Place_Map won garden (+48.8 vs +46.9, 9/16) with LOWEST stuck (13.4% / R9–12 15.0%) & hdCos=0.88!' },
+    { lbl: 'hard_predator',        base: 5.3,  hd: 7.6,  shuf: 2.6,  att: 9.2,  b912: 4.1,  h912: 6.8,  s912: 6.2,  a912: 7.5,  bStk: 24.4, hStk: 20.8, sStk: 24.7, aStk: 17.1, note: 'HD_Place_Map beat Base (+2.3) & Shuf (+5.0!), cut R9–12 stk 24.4→20.8%; Attract_Inv hit +9.2 (stk 15.1%/17.1%!) by steering away from unvisited walls!' },
+    { lbl: 'shoot_predator_flash', base: 32.1, hd: 41.6, shuf: 37.3, att: 46.2, b912: 11.9, h912: 13.1, s912: 5.6,  a912: 16.0, bStk: 23.4, hStk: 26.2, sStk: 30.0, aStk: 24.9, note: 'HD_Place_Map +41.6 (+9.5 / +30% vs Base 11/16!, +4.3 vs Shuf 10/16!); Attract_Inv hit +46.2 (+14.1!) -> Run 54 Wall-Aware Map!' },
+  ];
+
+  const R52_DATA = [
+    { lbl: 'flash_garden',         base: 44.3, ach: 48.8, istdp: 46.9, inv: 48.7, b912: 15.8, a912: 16.9, i912: 17.3, v912: 19.1, bStk: 16.1, aStk: 15.8, iStk: 13.2, vStk: 17.6, note: 'ACh_Switch CONFIRMED: +48.8 vs Base +44.3 (+4.5, 12/16 = 75% wins!), 9/16 vs Inv; iSTDP hit lowest R9–12 stuck (13.2%)' },
+    { lbl: 'hard_predator',        base: 9.4,  ach: 9.1,  istdp: 0.1,  inv: 6.2,  b912: 7.3,  a912: 9.4,  i912: 1.9,  v912: 4.4,  bStk: 22.8, aStk: 24.9, iStk: 28.4, vStk: 26.6, note: 'ACh_Switch won 9/16 vs Base, 10/16 vs Inv (+2.9), & surged to R9–12 +9.4 vs +7.3 (+29%!), fewest catches (10.3); iSTDP hurt poison (p=30.6)' },
+    { lbl: 'shoot_predator_flash', base: 37.8, ach: 42.3, istdp: 36.6, inv: 36.8, b912: 6.5,  a912: 11.7, i912: 10.0, v912: 7.5,  bStk: 29.2, aStk: 26.1, iStk: 32.2, vStk: 33.7, note: 'ACh_Switch +42.3 (+4.5 vs Base, +5.5 vs Inv 9/16), nearly DOUBLING R9–12 (+11.7 vs +6.5!) & cutting stuck 21.6%→19.9%!' },
+  ];
+
+  const R49_DATA = [
+    { lbl: '4S · Hard',   off: -7.7,  div: -8.9,  wta: -4.0,  dt: -2.8, wins: '12/16 (+4.9)', note: 'R58 +3.3, cgt 6.7; cured R43 poison blinding' },
+    { lbl: '4S · Shoot',  off: 24.6,  div: 39.9,  wta: 33.4,  dt: 34.3, wins: '12/16 (+9.7)', note: '+39% score, stuns nearly doubled (2.1 vs 1.1)' },
+    { lbl: '4S · Garden', off: 27.9,  div: 25.1,  wta: 29.1,  dt: 29.2, wins: '9/16 (+1.3)',  note: '3/3 sweep on Cortex_4S (33/48 = 68.8%)' },
+    { lbl: 'T6 · Hard',   off: -10.6, div: -20.9, wta: -3.5,  dt: -3.3, wins: '12/16 (+7.3)', note: 'Reversed R43 0/16 (-22.3) -> 12/16 (-3.3)!' },
+    { lbl: 'T6 · Shoot',  off: 44.9,  div: 48.6,  wta: 44.1,  dt: 50.6, wins: '9/16 (+5.7)',  note: 'ALL-TIME threat-safe shoot record (+50.6, R58 +29.8)' },
+    { lbl: 'T6 · Garden', off: 31.1,  div: 28.0,  wta: 35.8,  dt: 29.7, wins: 'WTA 10/16',    note: 'ThreatSafe_WTA +35.8 (p dropped 21.6→18.6)' },
+  ];
+
+  const FORAGING_DATA = [
+    { label: 'Bare (NoGlia)',  run: 'R8',  c0: 26.3, c1: 21.0, stk: 47.8, wires: '100%', note: 'No glial syncytium; high wall-stuck' },
+    { label: 'Glia Shuf',      run: 'R8',  c0: 12.1, c1: 9.4,  stk: 44.0, wires: '100%', note: 'Spatially permuted 2D glia (causal control)' },
+    { label: 'G8-5 (2D Glia)', run: 'R8',  c0: 51.8, c1: 57.9, stk: 9.5,  wires: '100%', note: '32/32 unanimous vs Shuf; cut stuck 5×' },
+    { label: 'T-6 Callosal',   run: 'R20', c0: 67.3, c1: 65.4, stk: 9.8,  wires: '100%', note: 'Bilateral callosal mirroring + Connexin-43' },
+    { label: 'WS-9 (0-Wire)',  run: 'R25', c0: 64.1, c1: 58.6, stk: 12.4, wires: '23%',  note: '0 birth wires; beat 100%-prewired G8 on 3/3 sets' },
+    { label: 'WallScaff 0W',   run: 'R38', c0: 79.6, c1: 63.3, stk: 13.9, wires: '17%',  note: '7% wall + 0% visual birth wires; ALL-TIME peak!' },
+    { label: 'T6 Multi-Bite',  run: 'R41', c0: 66.0, c1: 38.3, stk: 11.5, wires: '100%', note: '0% stable loss + +38.3 flip (R78 +16.1)!' },
+  ];
+
+  const PREDATOR_DATA = [
+    { label: 'v3h Frozen',    run: 'R20', total: -23.0, r58: -11.5, stk: 19.0, note: 'Original frozen baseline' },
+    { label: 'Deep4 Birth',   run: 'R40', total: -17.4, r58: -6.2,  stk: 17.8, note: 'All 4 cortical layers awake at tick 0' },
+    { label: 'G8-5 Glia',     run: 'R8',  total: -8.6,  r58: -1.4,  stk: 11.2, note: 'First 2D glia syncytium' },
+    { label: 'WS-9 0-Wire',   run: 'R25', total: -2.8,  r58: 1.5,   stk: 14.0, note: '0 birth wires -> 23% sparse' },
+    { label: 'T-6 Callosal',  run: 'R20', total: 0.0,   r58: 6.2,   stk: 8.8,  note: 'First non-negative hard_predator' },
+    { label: 'Stretch 3S',    run: 'R31', total: 2.8,   r58: 6.3,   stk: 10.6, note: 'First solidly positive 8-rd hard_predator' },
+    { label: 'pl.devStretch', run: 'R40', total: 2.6,   r58: 6.0,   stk: 12.0, note: 'Native task-agnostic BFS engine flag (15/16)' },
+    { label: '4S + AttnWta',  run: 'R49', total: -2.8,  r58: 3.3,   stk: 21.1, note: '+4.9 over R49 Base (-7.7), 12/16 wins' },
+  ];
+
+  const ZEROWIRE_DATA = [
+    { label: 'Stig Pure (0 STDP)', run: 'R10', c0: 25.0, sec: 25.0, secLbl: 'swapped_c1', w: '25%', note: '29/32 vs Shuf with zero STDP' },
+    { label: 'Pure0W 4S ObjMem',   run: 'R38', c0: 40.4, sec: 15.4, secLbl: 'shoot_pred', w: '26%', note: '0% birth wires everywhere + 4-stage' },
+    { label: 'WS-9 Callosal',      run: 'R25', c0: 64.1, sec: 58.6, secLbl: 'swapped_c1', w: '23%', note: '96.5% Sperry 180° invariance' },
+    { label: 'WallScaff 0W Reop',  run: 'R39', c0: 63.3, sec: 31.4, secLbl: 'flip_c0_c1', w: '17%', note: 'Multi-Bite MMP-9 reopened sparse CP (+27.4 R58, 14/16)' },
+    { label: 'WallScaff 0W 4S',    run: 'R38', c0: 71.6, sec: 35.8, secLbl: 'shoot_pred', w: '36%', note: 'Beat 1Hop 11/16 on flash_garden (+19.4 vs +11.6)' },
+    { label: 'WallScaff 0W 1Hop',  run: 'R38', c0: 79.6, sec: 40.2, secLbl: 'shoot_pred', w: '17%', note: 'ALL-TIME normal_c0 peak (+79.6) from 0% visual birth wires' },
+  ];
+
+  const STRETCH_PAIRED = [
+    { id: 'R31 hard',   reg: 'hard',   stretch: 2.8,  birth: -11.3, wins: '12/16', arm: 'Stretch_3S (R31)' },
+    { id: 'R36b hard',  reg: 'hard',   stretch: -2.7, birth: -18.6, wins: '15/16', arm: 'Stretch_4S_Spatial (R36b)' },
+    { id: 'R36b shoot', reg: 'shoot',  stretch: 36.8, birth: 23.0,  wins: '12/16', arm: 'Stretch_4S_Spatial (R36b)' },
+    { id: 'R37 garden', reg: 'garden', stretch: 30.8, birth: 24.3,  wins: '13/16', arm: 'Stretch_4S_VelOnly d=15 (R37)' },
+    { id: 'R37 shoot',  reg: 'shoot',  stretch: 44.3, birth: 33.6,  wins: '8/16',  arm: 'Stretch_3S_ObjMem (R37)' },
+    { id: 'R40 hard',   reg: 'hard',   stretch: 2.6,  birth: -17.4, wins: '15/16', arm: 'Native pl.devStretch (R40)' },
+    { id: 'R40 garden', reg: 'garden', stretch: 28.6, birth: 21.7,  wins: '11/16', arm: 'Native pl.devStretch (R40)' },
+    { id: 'R44b garden',reg: 'garden', stretch: 18.3, birth: 13.4,  wins: '13/16', arm: '100% Genome-Grown 4S (R44b)' },
+    { id: 'R44b shoot', reg: 'shoot',  stretch: 18.9, birth: 10.3,  wins: '14/16', arm: '100% Genome-Grown 4S (R44b)' },
+  ];
+
+  const STRETCH_COHORTS = [
+    { label: 'R31',  pct: 68.8, frac: '33/48', note: '3-Stage inside-tissue spiking cortex (L2a+L2b)' },
+    { label: 'R34',  pct: 65.6, frac: '21/32', note: 'Velocity + 2-Eye spatial coincidence' },
+    { label: 'R36b', pct: 75.0, frac: '36/48', note: '4-Stage Hierarchical (ObjMem + 2-Eye L2s)' },
+    { label: 'R37',  pct: 66.7, frac: '32/48', note: 'Tract-restricted 3-tick delay (d=15 on L2d only)' },
+    { label: 'R40',  pct: 75.0, frac: '36/48', note: 'Native task-agnostic BFS pl.devStretch (15/16 hard!)' },
+    { label: 'R41',  pct: 79.7, frac: '51/64', note: 'GrandUnified_4S across 4 non-flip regimes' },
+    { label: 'R44a', pct: 62.5, frac: '30/48', note: '1st 100% native growCell() 4-stage DNA (3/3 blocks)' },
+    { label: 'R44b', pct: 68.8, frac: '33/48', note: 'T7-calibrated native growCell() 4S (4.7% garden stk!)' },
+  ];
+
+  const ABLATION_DATA = [
+    { label: 'R31 Full Stretch', val: 2.8,  sub: 'hard_predator',         col: '#34d399', note: 'Full 3-Stage + radial-glia scaffolding + gyro reset' },
+    { label: 'R31 No RadGlia',   val: -7.4, sub: '−10.2 pts (12/16)',     col: '#f87171', note: 'Removing radial-glia inheritance collapses score' },
+    { label: 'R36b Global d',    val: -9.5, sub: 'garden stk 32.8%',      col: '#f87171', note: 'Global pl.myelinDelay lagged L1→L3 reflexes' },
+    { label: 'R37 Tract d=15',   val: -2.6, sub: 'garden +30.8, 10% stk', col: '#38bdf8', note: 'Tract-restricted d=15 on L2d cured wall-stuck' },
+    { label: 'R40 Pure Engine',  val: -1.9, sub: '14/16 vs Deep4 −17.4',  col: '#c084fc', note: '100% pure pl.devStretch=1500, zero muffle wrapper' },
+    { label: 'R44b Genome DNA',  val: 4.7,  sub: 'garden stk % (record!)',col: '#f59e0b', note: '100% native growCell() 11-band DNA: 4.7% garden stk!' },
+  ];
+
+  const ALIEN_DATA = [
+    { label: 'Normal Body',    ws9: 57.6, t6: 67.1, v3h: 74.4, shuf: 9.1 },
+    { label: 'Sperry 180°',    ws9: 55.6, t6: -0.3, v3h: -3.0, shuf: 12.6 },
+    { label: 'Swapped Wheels', ws9: 53.6, t6: -1.3, v3h: -4.6, shuf: 10.7 },
+    { label: '3-Eye Blind',    ws9: 22.2, t6: 34.3, v3h: 26.9, shuf: 13.3 },
+    { label: 'Garden Map',     ws9: 18.9, t6: 27.1, v3h: 39.6, shuf: 5.1 },
+  ];
+
+  const REVERSAL_DATA = [
+    { label: 'T-6 Locked (R26)',     stable: 61.3, flipR58: -12.4, col: '#f87171', note: 'Strong stable world (+61.3), frozen post-flip (-12.4)' },
+    { label: 'Bare NoGlia (R26)',    stable: 35.1, flipR58: 8.8,   col: '#8ea0bc', note: 'Reverses (+8.8) but weak stable foraging & 38.8% stuck' },
+    { label: 'T-6 Single-Bite MMP9', stable: 52.4, flipR58: 12.7,  col: '#f59e0b', note: 'R26 (+25.1 swing) but −14% stable cost' },
+    { label: '0W Locked (R39)',      stable: 60.9, flipR58: -22.8, col: '#c084fc', note: '17% sparse 0W locked to R1 color -> crash (-22.8)' },
+    { label: '0W Multi-Bite MMP9',   stable: 63.3, flipR58: 4.6,   col: '#38bdf8', note: 'R39: 0% stable loss (+63.3) + +27.4 R58 swing (14/16)!' },
+    { label: 'T-6 Multi-Bite LC-NE', stable: 66.0, flipR58: 16.2,  col: '#34d399', note: 'R41/R50 CHAMPION: 0% loss (+66.0), +16.2 R58, +125.5 double-flip!' },
+  ];
+
+  const CROSSTASK_DATA = [
+    { label: 'Shoot Flash (R28)',      base: 18.6,  champ: 47.6,  unit: 'pts', champName: 'T-6 Glia (2.56× v3h)' },
+    { label: 'Shoot+Hunt (R28→49)',    base: 15.8,  champ: 50.6,  unit: 'pts', champName: 'T-6 + Threat-Safe Attn (3.20× v3h!)' },
+    { label: '2-Eye Lesion R58 (R23)', base: 9.4,   champ: 27.3,  unit: 'pts', champName: 'T-6 Glia (2.90× Bare, 16/16)' },
+    { label: 'seqchoice deepURSx3',    base: 70.8,  champ: 76.2,  unit: '%',   champName: 'U-1 Glia (+5.42 pp, 48 seeds)' },
+    { label: 'bandit_rev unifiedR',    base: 61.1,  champ: 61.6,  unit: '%',   champName: 'U-1 + pl.devStretch (+0.51 pp)' },
+    { label: 'book20k Held (R47)',     base: 45.64, champ: 45.70, unit: '×.1', champName: 'NormSurp_Consol (6/8, 3.223 bpc; relabel #1!)' },
+  ];
+
+  const LEDGER_ROWS = [
+    {"run":"Bob G6","status":"SCREEN","tags":["glia"],"model":"Genesis clean RPE + presynGate","seeds":"1001..1004 / 1005..1008","w":"grown","metric":"Presynaptic gating removed silent×silent R-STDP crosstalk, lifting full-vs-frozen wins to 6/8 means (18–13–1) and beating G5 in 7/8 means (19–9–4), while scrambled tripod 1× regressed and wall-stuck rose to 34.75%.","note":"Full beat shuffled valence in 5/8 means (+1 tie, 20–8–4) and scrambled sensors in 8/8 (22–6–4). Evolution fitness 0.0266 (mean norm 0.0517 vs G5 0.0407)."},
+    {"run":"GPT G5","status":"SCREEN","tags":["glia"],"model":"Genesis clean RPE","seeds":"1001..1004 / 1005..1008","w":"grown","metric":"Clean RPE preserved the reward pulse and full learning beat frozen weights in 4/8 world-scale means, versus 4/8 for G3.","note":"Full beat shuffled valence in 4/8 means. Evolution fitness 0.0281."},
+    {"run":"GPT G4","status":"SCREEN","tags":["glia"],"model":"Genesis local predictive plasticity","seeds":"1001..1004 / 1005..1008","w":"grown","metric":"On the separate training panel, the G4 learning advantage on scrambled tripod rose from −3 to +1 at 1× and fell from +1 to −2 at 4×.","note":"Full learning beat frozen weights in 5/8 means. At 4×, drifting thermotaxis fell from −30.265 to −58.944 across all four seed pairs."},
+    {"run":"GPT G2","status":"SCREEN","tags":["glia"],"model":"Genesis motor readout","seeds":"1001..1002","w":"grown","metric":"Drifting thermotaxis rose from −0.309 to −0.040 at 1× and fell from +0.183 to −0.101 at 4×.","note":"Frozen G1 genome, paired reusable training seeds. The new readout is opt-in."},
+    {"run":"GPT T22","status":"SCREEN","tags":["glia"],"model":"Parameter knockout and growth","seeds":"12030..12037 / 9069..9072","w":"grown","metric":"Individual knockouts flagged 4 active settings for removal, and wave maturation missed the wall-stuck bar with a highest mean of 23.54%.","note":"Paired reusable tuning cohorts"},
+    {"run":"GPT T21","status":"SCREEN","tags":["glia"],"model":"Inhibitory relay gain","seeds":"9069..9072","w":"grown","metric":"Quarter relay gain cut mean wall-stuck to 14.74% and 12.06%, with lower scores in all eight pairs.","note":"Both quarter and eighth gain retained all relay paths and passed the wall-stuck means"},
+    {"run":"GPT T19","status":"SCREEN","tags":["glia"],"model":"Developmental primitives","seeds":"9069..9072","w":"grown","metric":"Dendritic capture grew inhibitory relay paths with plastic input in 19/20 births, versus 0/20 at baseline.","note":"2×2 tuning ablation across five bodies"},
+    {"run":"GPT T18","status":"SCREEN","tags":["glia"],"model":"D2 body transfer and inhibitory relay growth","seeds":"9069..9072","w":"grown","metric":"Smooth D2 improved 3 of four non-wheel body/world means over lr150, and development produced inhibitory relay paths in 12/12 births.","note":"Smooth D2 had 3 higher, 0 tied and 1 lower non-wheel body/world means against lr150."},
+    {"run":"GPT T17","status":"SCREEN","tags":["glia"],"model":"Smooth D2 allInh (Early, Grown)","seeds":"9069..9072","w":"grown","metric":"Smooth gating with α_app = 0 gave the strongest worst-body mean among the three new settings (+19.75).","note":"Each smooth setting gave up score in at least one body/world cell against the earlier arms."},
+    { run: 'R56 G3', status: 'BREAKTHROUGH', tags: ['0wire','stretch','breakthrough'], model: '100% Pure Grown Full-Stack vs Yardsticks (16-Seed)', seeds: '6105..6120', w: '0-32%', metric: 'WallScaff c0 +129.3 (13/16!) | WS9 flip +72.3 (16/16!) | Genome4S hard -21.3 (16/16!)', note: '100% pure grown lines beat BOTH v3h & T6 on 3/4 regimes; honest gap on flash_garden -> R55!' },
+    { run: 'R47',    status: 'CONFIRMED',    tags: ['crosstask','glia'],    model: 'Long-Horizon Text Glia (book20k_held & relabel)', seeds: '4801..4808', w: '4k gr', metric: 'book20k 4.5700 (6/8, 3.223 bpc!) | relabel #1 (4.3425) | delaycopy 0% loss', note: 'NormSurp_Consol lowest bpc on book20k & #1 on 0.5 cipher shift!' },
+    { run: 'R46 G2', status: 'CONFIRMED',    tags: ['glia','horizon'],      model: 'Multi-Layer LC-NE Reversal Audit (4S + T6)', seeds: '4701..4704', w: '100%', metric: 'Core RawGate_085: 4S flip +47.8 (vs -1.5!) | T6 flip +82.5!', note: 'Pruned SelfCal at Gate 2 (saved 40m); core pl.gliaResetGate=0.85 already wins!' },
+    { run: 'R54 G3', status: 'HONEST NULL',  tags: ['horizon','null'],      model: 'Entorhinal Border + HD Place Map (uses designed parts)', seeds: '5505..5520', w: '100%', metric: 'BP null (31–34% act) | Raw HD shoot +47.0! | BorderOnly hard +11.1!', note: '32-seed replication of HD_Place_Raw on shoot (+7.6 pts); BorderOnly +11.1 hard!' },
+    { run: 'R54 G2', status: 'SCREEN',       tags: ['horizon'],             model: 'Entorhinal Border-Cell + HD Place Map (uses designed parts)', seeds: '5501..5504', w: '100%', metric: '3/3 screen (+36.4 vs +27.3) — did not replicate on 16 seeds', note: '4-seed screen overstated BP; Gate-3 separated pure HD_Place vs BorderOnly' },
+    { run: 'R48 G3', status: 'CONFIRMED',    tags: ['glia','horizon','breakthrough'], model: 'Subthreshold Resonance (u) + 8 Hz Theta (16-Seed)', seeds: '4905..4920', w: '100%', metric: 'garden +49.0 (11/16, R9-12 stk 9.7%!) | shoot R9-12 +16.1 | hard +7.9', note: 'Superadditive flash-memory win (PLV 0.79); honest Gate-3 lag on continuous hard' },
+    { run: 'R48 G2', status: 'BREAKTHROUGH', tags: ['glia','horizon','breakthrough'], model: 'Subthreshold Resonance (u) & 8 Hz Theta Binding', seeds: '4901..4904', w: '100%', metric: 'hard +25.8 / +24.5 (4/4 UNANIMOUS!) vs Base +12.3 & AntiPhase +2.0!', note: '4-seed screen surge (corrected on 16 seeds in G3; flash wins confirmed!)' },
+    { run: 'R53 G3', status: 'BREAKTHROUGH', tags: ['horizon','breakthrough'], model: 'Allocentric Cognitive Map (16-Seed Confirm)', seeds: '5405..5420', w: '100%', metric: 'HD swept Base (+4.6) & Shuf (+3.4) 3/3 | Attract shoot +46.2, hard +9.2!', note: 'hdCos 0.88–0.89 over 864k ticks; unvisited-wall geometry -> Run 54!' },
+    { run: 'R53 G2', status: 'BREAKTHROUGH', tags: ['horizon','breakthrough'], model: 'Spiking HD Ring + Path-Integrated Place Map', seeds: '5401..5404', w: '100%', metric: 'shoot +66.5 (+55%!) | garden +59.0 (4/4 Attract!) | R9-12 stk -55%', note: 'hdCos 0.83–0.88 from 16 LIF cells; beat OracleHD 3/3 & cured 4S stuck!' },
+    { run: 'R52 G3', status: 'BREAKTHROUGH', tags: ['glia','horizon','breakthrough'], model: 'Hasselmo Phasic ACh Switch (16-Seed Confirm)', seeds: '5305..5320', w: '100%', metric: 'garden +48.8 (12/16!) | shoot +42.3 (R9-12 +11.7!) | 3/3 vs Inv', note: 'ACh_Switch swept Inv 3/3 (28/48) & lifted R9–12 on 3/3 vs Base; iSTDP partial null on hard' },
+    { run: 'R52 G2', status: 'BREAKTHROUGH', tags: ['glia','horizon','breakthrough'], model: 'Phasic ACh Switch + Dorsal-Wall-Sparing iSTDP (Screen)', seeds: '5301..5304', w: '100%', metric: 'ACh hard +15.5 (3/4) | garden +56.3 (4/4 vs Inv!) | iSTDP shoot +50.0', note: 'ACh beat Inv +19.8 (4/4) & cut hard stk 24.8→14.3%; iSTDP cut late stk 3/3!' },
+    { run: 'R51 G3', status: 'CONFIRMED',    tags: ['horizon','breakthrough'], model: 'Hippocampal SWR Replay (16-Seed Confirm)', seeds: '5205..5220', w: '100%', metric: 'T6 hard +10.5 (11/16) | garden +53.2 (15/16 Shuf) | 4S Wake +10.9!', note: 'Confirmed on T6 non-shoot (22/32 Wake, 25/32 Shuf); exposed 4S L3 stuck creep (21.7%→30.5%)' },
+    { run: 'R51 G2', status: 'BREAKTHROUGH', tags: ['horizon','breakthrough'], model: 'Micro-Sleep: SWR Replay vs SHY (Screen)', seeds: '5201..5204', w: '100%', metric: 'T6 hard +25.3 (4/4, R9-12 +19.8!) | 4S 3/3', note: 'SWR_Only beat Wake 5/6 & Shuf 5/6; SHY pruned (saves 40%)' },
+    { run: 'R50',    status: 'BREAKTHROUGH', tags: ['horizon','breakthrough'], model: '20-Round Horizon, Drift & Double-Flip Probe', seeds: '5101..5104', w: '100%', metric: '4S+Attn hard +24.8 | Double-Flip +125.5', note: 'Revealed R9–20 hard surge & Cortex_4S stuck creep (11%→36%)' },
+    { run: 'R49',    status: 'BREAKTHROUGH', tags: ['glia','breakthrough'], model: 'Threat-Preserving Attention (pl.attnWta)', seeds: '5001..5016', w: '100%', metric: '4S 33/48 (3/3!) | T6 shoot +50.6 | hard 12/16', note: 'Val<-0.04 threat pop-out + divisive appetitive norm cured R43!' },
+    { run: 'R45',    status: 'HONEST NULL',  tags: ['crosstask','null'],    model: 'Self-Supervised Forward World Model (L2e)', seeds: '4601..4616', w: '100%', metric: 'R² 0.89–0.93 | pred/wall 26× | 6/16 null', note: 'Strong local optic-flow R², raw unstretched 1-tick L2e hurt R14' },
+    { run: 'R44b',   status: 'BREAKTHROUGH', tags: ['stretch','breakthrough'], model: 'T7-Calibrated 100% Genome-Grown 4S DNA', seeds: '4551..4566', w: '100%', metric: 'garden stk 4.7% | shoot 5.7% | 33/48 vs Birth', note: '11-band cellular DNA in growCell(), zero intercalation; 8th stretch rep' },
+    { run: 'R44a',   status: 'CONFIRMED',    tags: ['stretch'],             model: '1st Native growCell() 4-Stage Cortex',     seeds: '4501..4516', w: '100%', metric: '30/48 vs Birth (3/3) | diagnosed T7 deficit', note: '7th pl.devStretch replication; exposed 4× NoGo T7 surround gap' },
+    { run: 'R43',    status: 'HONEST NULL',  tags: ['glia','null'],         model: 'Naive Salience WTA Attention (Diagnostic)', seeds: '4401..4416', w: '100%', metric: 'T6 shoot +57.4 (13/16) | hard 0/16 (-22.3)', note: 'Halved stuck, but suppressing Val<0 blinded poison -> inspired R49' },
+    { run: 'R42',    status: 'CONFIRMED',    tags: ['crosstask'],           model: 'Context-Normalized Surprise Glia (Text)',   seeds: '4301..4308', w: '4k gr',metric: 'book10k 4.4781 (+0.81 pp, 3.466 bpc)', note: 'Edged both R144 & R145_wSlow on longest text benchmark' },
+    { run: 'R41',    status: 'BREAKTHROUGH', tags: ['glia','stretch','breakthrough'], model: 'Multi-Bite LC-NE MMP-9 (pl.gliaResetGate)', seeds: '4201..4216', w: '100%', metric: 'flip +38.3 (R78 +16.1) | c0 +66.0 | 4S 51/64', note: 'ALL-TIME reversal champion with 0% stable loss; 6th stretch rep' },
+    { run: 'R40',    status: 'BREAKTHROUGH', tags: ['stretch','crosstask','breakthrough'], model: 'Native Engine Flag pl.devStretch (BFS)', seeds: '4101..4116', w: '100%', metric: 'hard +2.6 (+20.0, 15/16) | 36/48 (75%)', note: 'Single task-agnostic BFS flag in net.js; safe on deepURSx3 & unifiedR' },
+    { run: 'R39',    status: 'BREAKTHROUGH', tags: ['0wire','breakthrough'],model: '0-Wire Structural MMP-9 CP Reopening',      seeds: '4001..4016', w: '17%',  metric: 'flip +31.4 (+27.4 R58, 14/16) | c0 +63.3', note: 'Physically reopened 17%-wire critical period with 0% stable loss' },
+    { run: 'R38',    status: 'BREAKTHROUGH', tags: ['0wire','stretch','breakthrough'], model: 'WallScaff 0W (7% Wall + 0% Visual Birth)', seeds: '3901..3916', w: '17-36%',metric:'c0 +79.6 | shoot +40.2 | 4S garden 11/16', note: 'ALL-TIME normal_c0 peak from 0% visual birth wires' },
+    { run: 'R37',    status: 'CONFIRMED',    tags: ['stretch'],             model: 'Tract-Restricted d=15 Delay + 3S_ObjMem',   seeds: '3801..3816', w: '100%', metric: 'garden +30.8 (11/16) | shoot +44.3', note: 'Cured R36b global-delay wall-stuck collapse (32.8%→10.2%)' },
+    { run: 'R36b',   status: 'BREAKTHROUGH', tags: ['stretch','breakthrough'], model: '4-Stage Cortex (ObjMem + 2-Eye L2s)',   seeds: '3701..3716', w: '100%', metric: 'hard -2.7 (+5.3 vs R31, 12/16) | 36/48', note: 'Silenced static-wall L2a echoes; strict AND-gate 2-eye L2s' },
+    { run: 'R35',    status: 'HONEST NULL',  tags: ['crosstask','null'],    model: 'Temporal Stretching on Supervised Text',    seeds: '3501..3508', w: '4k gr',metric: 'book10k 4.5300 → 4.4950 → 4.4537 (0/8)', note: 'Proved stretching solves closed-loop RL, not fixed-tape supervised text' },
+    { run: 'R31',    status: 'BREAKTHROUGH', tags: ['stretch','breakthrough'], model: '3-Stage Inside-Tissue Resolution Stretching', seeds: '3201..3216', w: '100%', metric: 'hard +2.8 (R58 +6.3) | +14.1 vs Birth', note: 'First solidly positive 8-rd hard_predator; radial-glia scaffolding' },
+    { run: 'R28',    status: 'BREAKTHROUGH', tags: ['crosstask','glia'],    model: 'T-6 Glia on #shoot & #shoot-predator',      seeds: '2901..2916', w: '100%', metric: 'shoot +47.6 | shoot+hunt +43.6 (2.76×)', note: 'Fixed phasic fire outBias[3]=0 clamp; crushed v3h 2.56–2.76×' },
+    { run: 'R27',    status: 'BREAKTHROUGH', tags: ['0wire','breakthrough'],model: 'WS-9 Alien-Body Invariance',                seeds: '2801..2816', w: '23%',  metric: 'Sperry 180° +55.6 (96.5%) | Wheels +53.6', note: 'Prewired T-6 & v3h died (-0.3 to -4.6, 87–95% stuck)' },
+    { run: 'R25',    status: 'BREAKTHROUGH', tags: ['0wire','breakthrough'],model: 'WS-9 0-Wire Bilateral Callosal Embryo',     seeds: '2601..2616', w: '23%',  metric: 'c0 +64.1 | c1 +58.6 | hard -2.8 (32/32)', note: 'Beat 100%-prewired G8 on ALL 3 sets from 0 birth wires' },
+    { run: 'R20',    status: 'BREAKTHROUGH', tags: ['glia'],                model: 'T-6 Bilateral Callosal Syncytium',          seeds: '2101..2116', w: '100%', metric: 'c0 +67.3 | c1 +65.4 | hard 0.0 (R58 +6.2)', note: 'Beat frozen v3h in R5–8 on all 3 sets; 2.9× lesion resilience (R23)' },
+    { run: 'R19/22', status: 'BREAKTHROUGH', tags: ['crosstask','glia'],    model: 'U-1 Universal Glia (8-Task Suite)',         seeds: '2001..2316', w: '100%', metric: 'seqchoice +5.42 pp (48 seeds) | 8/8 safe', note: 'Superadditive triad (Diff+Corr+Arouse) protects all 8 tasks' },
+    { run: 'R8',     status: 'BREAKTHROUGH', tags: ['glia'],                model: 'G8-5 (2D Laminar Astrocyte Syncytium)',     seeds: '901..916',   w: '100%', metric: 'c0 +51.8 | c1 +57.9 | stk 9.5% (32/32)', note: 'First 2D astrocyte syncytium; 32/32 unanimous vs shuffled control' },
+    { run: 'R55',    status: 'QUEUED',       tags: ['queue','breakthrough'],model: 'Grand Unification: Hybrid 3+4 + Core Glia Stack', seeds: '6001..6016', w: 'grow', metric: '100% grown Hybrid 3+4 + devStretch + attnWta + achSwitch + MMP9', note: 'Grown-only progress rule targeting flash_garden gap (v3h/T-6 yardsticks only); GrokBot owns 5501..5999' },
+    { run: 'R57',    status: 'QUEUED',       tags: ['queue','crosstask'],   model: 'Grown Spiking Slow-Context Text Attractors',      seeds: '6201..6216', w: '4k gr',metric: 'Slow-leak L2a cells replacing software word/lag keys', note: 'Next long-term text frontier (HANDOFF §1)' },
+  ];
+
+  // ==================== SVG ENGINE & TOOLTIP ====================
+  const tip = document.getElementById('tip');
+  function showTip(e, html) {
+    tip.innerHTML = html; tip.style.display = 'block';
+    const pad = 12, w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if (x + w > window.innerWidth - 8) x = e.clientX - w - pad;
+    if (y + h > window.innerHeight - 8) y = e.clientY - h - pad;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
-  if (Q) {
-    $('qState').textContent = Q.paused ? '· PAUSED (delete the PAUSE file to continue)' : Q.state ? '· ' + Q.state : '';
-    $('qTable').tBodies[0].innerHTML = Q.jobs.map(j => { const s = j.state || {}, res = s.pass === true ? badge('PASS') : s.pass === false ? badge('FAIL') : '';
-      const info = s.lastLine ? esc(s.lastLine.replace(/^\[[^\]]*\]\s*/, '').slice(0, 120)) : s.results ? Object.keys(s.results).length + ' runs done' : s.summary && s.summary.champion ? 'champion ' + (+s.summary.champion.val).toFixed(3) : j.needsCode ? esc('needs code: ' + j.needsCode) : j.note ? esc(j.note) : '';
-      return `<tr><td>${j.priority}</td><td title="${esc(j.id)}">${esc(j.title)}</td><td>${esc(j.question)}</td><td>${esc(j.track || '')}</td><td>${esc(j.kind)}</td><td>${j.budget ? j.budget.hours + ' h' : ''}</td><td>${badge(j.status)}</td><td>${res} ${info}</td></tr>`; }).join('');
-    $('qlog').textContent = Q.log && Q.log.length ? Q.log.slice().reverse().join('\n\n') : 'no finished jobs yet';
+  const hideTip = () => { tip.style.display = 'none'; };
+  window.addEventListener('scroll', hideTip, true);
+
+  function el(tag, attrs, parent) {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
   }
-}
-function pollIdeas() { inject('ideasScript', 'results/ideas.js', () => inject('queueScript', 'results/queue.js', renderIdeas)); }
-function showTab(t) { $('runsView').hidden = t !== 'runs'; $('ideasView').hidden = t !== 'ideas'; $('tabRuns').classList.toggle('on', t === 'runs'); $('tabIdeas').classList.toggle('on', t === 'ideas'); if (t === 'ideas') pollIdeas(); if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); }
-$('tabRuns').onclick = () => showTab('runs'); $('tabIdeas').onclick = () => showTab('ideas');
-setInterval(() => { if (!$('ideasView').hidden) pollIdeas(); }, 30000);
-if (location.hash === '#ideas') showTab('ideas');
-window.__dash.pollIdeas = pollIdeas; window.__dash.showTab = showTab;
+  function bindTip(node, html) {
+    node.addEventListener('mousemove', e => showTip(e, html));
+    node.addEventListener('mouseleave', hideTip);
+  }
+  function makeSvg(id, w, h) {
+    const box = document.getElementById(id);
+    box.innerHTML = '';
+    return el('svg', { viewBox: `0 0 ${w} ${h}`, style: 'width:100%;height:auto;display:block;overflow:visible' }, box);
+  }
+
+  // ==================== CHART: RUN 50 (20-ROUND CURVES) ====================
+  let r50Key = 'hard_predator';
+  function drawR50() {
+    const cfg = R50_DATA[r50Key];
+    const W = 560, H = 290, ml = 46, mr = 16, mt = 34, mb = 36;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r50', W, H);
+    const Y = v => mt + ph * (1 - (v - cfg.yMin) / (cfg.yMax - cfg.yMin));
+    const labels = cfg.labels || R50_BLOCKS;
+
+    // Zero shading if negative range exists
+    if (cfg.yMin < 0 && cfg.yMax > 0) {
+      el('rect', { x: ml, y: mt, width: pw, height: Math.max(0, Y(0) - mt), fill: '#34d399', 'fill-opacity': 0.06 }, svg);
+    }
+    // Grid ticks
+    const step = (cfg.yMax - cfg.yMin) > 50 ? 10 : (cfg.yMax - cfg.yMin) > 25 ? 5 : 4;
+    const startT = Math.ceil(cfg.yMin / step) * step;
+    for (let tv = startT; tv <= cfg.yMax; tv += step) {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#34d399' : '#25324a', 'stroke-width': tv === 0 ? 1.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: tv === 0 ? '#34d399' : '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = cfg.unit.includes('%') ? tv + '%' : (tv > 0 ? '+' + tv : tv);
+    }
+    // Flip markers for double_flip
+    if (cfg.flipAt) {
+      cfg.flipAt.forEach((idx, k) => {
+        const x = ml + (idx / (labels.length - 1)) * pw - pw / (2 * (labels.length - 1));
+        el('line', { x1: x, x2: x, y1: mt, y2: H - mb, stroke: '#f59e0b', 'stroke-dasharray': '4 3', 'stroke-width': 1.3 }, svg);
+        const ft = el('text', { x: x + 3, y: mt + 11, fill: '#f59e0b', 'font-size': 9.5, 'font-weight': 700 }, svg);
+        ft.textContent = k === 0 ? 'Flip 1 (c0→c1)' : 'Flip 2 (c1→c0)';
+      });
+    }
+    // X axis labels
+    labels.forEach((lbl, i) => {
+      const x = ml + (i / (labels.length - 1)) * pw;
+      const t = el('text', { x, y: H - mb + 18, 'text-anchor': 'middle', fill: '#8ea0bc', 'font-size': 11, 'font-weight': 600 }, svg);
+      t.textContent = lbl;
+    });
+    // Legend
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    let lx = 0, ly = 0;
+    cfg.series.forEach(s => {
+      const short = s.name.split(' (')[0];
+      if (lx + short.length * 6 + 24 > pw) { lx = 0; ly += 14; }
+      el('rect', { x: lx, y: ly - 7, width: 10, height: 4, rx: 2, fill: s.col }, lg);
+      const tx = el('text', { x: lx + 14, y: ly - 2, fill: '#e6edf7', 'font-size': 10 }, lg);
+      tx.textContent = short;
+      lx += short.length * 6 + 24;
+    });
+    // Lines & points
+    cfg.series.forEach(s => {
+      const pts = s.vals.map((v, i) => [ml + (i / (labels.length - 1)) * pw, Y(v)]);
+      el('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: s.col, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
+      pts.forEach(([cx, cy], i) => {
+        const c = el('circle', { cx, cy, r: 4.8, fill: s.col, stroke: '#121826', 'stroke-width': 1.6, class: 'hover-pt' }, svg);
+        const v = s.vals[i];
+        const fmt = cfg.unit.includes('%') ? v + '%' : (v > 0 ? '+' + v.toFixed(1) : v.toFixed(1));
+        bindTip(c, `<b>${s.name}</b><div class="mono" style="margin-top:4px">${labels[i]}: <b style="color:${s.col}">${fmt}</b> · Total: <b>${s.tot}</b></div><div style="color:#8ea0bc;margin-top:2px">Stuck: ${s.stk}</div>`);
+      });
+    });
+  }
+
+  // ==================== CHART: RUN 51 (SWR REPLAY · 16 SEEDS) ====================
+  let r51Mode = 'score';
+  function drawR51() {
+    const W = 560, H = 290, ml = 44, mr = 14, mt = 30, mb = 44;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r51', W, H);
+    const isScore = r51Mode === 'score', isR14 = r51Mode === 'r14';
+    const yMin = isR14 ? -10 : 0, yMax = isScore ? 85 : (isR14 ? 25 : 32);
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    const ticks = isScore ? [0, 20, 40, 60, 80] : (isR14 ? [-10, -5, 0, 5, 10, 15, 20, 25] : [0, 8, 16, 24, 32]);
+    ticks.forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = tv > 0 ? '+' + tv : tv;
+    });
+    const lg = el('g', { transform: `translate(${ml}, 12)` }, svg);
+    [['#64748b','Wake_Only'], ['#34d399','SWR_Only (Replay)'], ['#f87171','SWR_Shuf (Control)']].forEach(([c, l], i) => {
+      el('rect', { x: i * 135, y: -7, width: 10, height: 10, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 135 + 14, y: 2, fill: '#e6edf7', 'font-size': 10.5 }, lg);
+      tx.textContent = l;
+    });
+    const n = R51_DATA.length, slot = pw / n, bw = Math.min(20, slot * 0.25);
+    R51_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vals = isScore ? [d.wake, d.swr, d.shuf] : (isR14 ? [d.w14, d.s14, d.f14] : [d.w912, d.s912, d.f912]);
+      const cols = ['#64748b', '#34d399', '#f87171'];
+      vals.forEach((v, k) => {
+        const x = cx + (k - 1) * (bw + 2) - bw / 2;
+        const y = v >= 0 ? Y(v) : y0, h = Math.max(2, Math.abs(Y(v) - y0));
+        const r = el('rect', { x, y, width: bw, height: h, rx: 3, fill: cols[k], class: 'hover-bar' }, svg);
+        if (k === 1) {
+          const vl = el('text', { x: x + bw / 2, y: v >= 0 ? y - 4 : y + h + 11, 'text-anchor': 'middle', fill: '#34d399', 'font-size': 9.8, 'font-weight': 700 }, svg);
+          vl.textContent = (v > 0 ? '+' : '') + v.toFixed(1);
+        }
+        bindTip(r, `<b>${d.lbl} (Run 51 Gate-3 · 16 seeds [5205..5220])</b><div class="mono" style="margin-top:4px">12-Rd: Wake <b>+${d.wake}</b> | SWR <b style="color:#34d399">+${d.swr}</b> | Shuf <b style="color:#f87171">+${d.shuf}</b></div><div class="mono">R1–4: ${d.w14} → <b>${d.s14}</b> · R9–12: +${d.w912} → <b>+${d.s912}</b></div><div style="color:#8ea0bc;margin-top:3px">${d.wins} · ${d.note}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 16, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 10.5, 'font-weight': 600 }, svg);
+      xl.textContent = d.lbl;
+    });
+  }
+
+  // ==================== CHART: RUN 56 PURE GROWN FULL-STACK VS YARDSTICKS ====================
+  let r56Mode = 'score';
+  function drawR56() {
+    const W = 1100, H = 260, ml = 50, mr = 18, mt = 32, mb = 36;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r56', W, H);
+    const isScore = r56Mode === 'score', isR912 = r56Mode === 'r912';
+    const yMin = isScore ? -90 : (isR912 ? -36 : 0), yMax = isScore ? 140 : (isR912 ? 60 : 80);
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    (isScore ? [-80, -40, 0, 40, 80, 120] : (isR912 ? [-30, -15, 0, 15, 30, 45, 60] : [0, 20, 40, 60, 80])).forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.55 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = (isScore || isR912) ? (tv > 0 ? '+' + tv : tv) : tv + '%';
+    });
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    [['#34d399','WallScaff_0W Full'], ['#38bdf8','WS9_0W Full (0-Wire)'], ['#c084fc','GenomeGrown_4S Full'], ['#f87171','Yardstick v3h (Ref)'], ['#f59e0b','Yardstick T-6 (Ref)']].forEach(([c, l], i) => {
+      el('rect', { x: i * 195, y: -7, width: 10, height: 10, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 195 + 14, y: 2, fill: '#e6edf7', 'font-size': 10.3 }, lg);
+      tx.textContent = l;
+    });
+    const n = R56_DATA.length, slot = pw / n, bw = 28;
+    R56_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vals = isScore ? [d.wsF, d.w9F, d.g4F, d.v3h, d.t6] : (isR912 ? [d.wsF9, d.w9F9, d.g4F9, d.v3h9, d.t69] : [d.wsFs, d.w9Fs, d.g4Fs, d.v3hs, d.t6s]);
+      const cols = ['#34d399', '#38bdf8', '#c084fc', '#f87171', '#f59e0b'];
+      vals.forEach((v, k) => {
+        const x = cx + (k - 2) * (bw + 4) - bw / 2;
+        const y = v >= 0 ? Y(v) : y0, h = Math.max(2, Math.abs(Y(v) - y0));
+        const r = el('rect', { x, y, width: bw, height: h, rx: 3, fill: cols[k], 'fill-opacity': k >= 3 ? 0.65 : 1, class: 'hover-bar' }, svg);
+        const vl = el('text', { x: x + bw / 2, y: v >= 0 ? y - 4 : y + h + 11, 'text-anchor': 'middle', fill: cols[k], 'font-size': 9.4, 'font-weight': 700 }, svg);
+        vl.textContent = (isScore || isR912) ? ((v > 0 ? '+' : '') + v.toFixed(0)) : (v.toFixed(0) + '%');
+        bindTip(r, `<b>${d.lbl} (Run 56 Gate-3 · 16 seeds [6105..6120], 12 rd)</b><div class="mono" style="margin-top:4px">WallScaff: ${d.wsB}→<b style="color:#34d399">${d.wsF}</b> | WS9 0W: ${d.w9B}→<b style="color:#38bdf8">${d.w9F}</b> | Genome4S: ${d.g4B}→<b style="color:#c084fc">${d.g4F}</b></div><div class="mono">Yardsticks (Ref): v3h ${d.v3h} | T-6 ${d.t6}</div><div style="color:#8ea0bc;margin-top:3px">${d.note}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 18, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 11.5, 'font-weight': 700 }, svg);
+      xl.textContent = d.lbl;
+    });
+  }
+
+  // ==================== CHART: RUN 54 ENTORHINAL BORDER + HD PLACE MAP ====================
+  let r54Mode = 'score';
+  function drawR54() {
+    const W = 1100, H = 235, ml = 48, mr = 18, mt = 28, mb = 36;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r54', W, H);
+    const isScore = r54Mode === 'score', isR912 = r54Mode === 'r912';
+    const yMin = 0, yMax = isScore ? 58 : (isR912 ? 22 : 42);
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    (isScore ? [0, 15, 30, 45, 55] : (isR912 ? [0, 5, 10, 15, 20] : [0, 10, 20, 30, 40])).forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = (isScore || isR912) ? (tv > 0 ? '+' + tv : tv) : tv + '%';
+    });
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    [['#64748b','Base_4S_ACh'], ['#34d399','HD_BorderPlace (Border + HD Map)'], ['#f59e0b','BorderOnly_Ctrl'], ['#38bdf8','HD_Place_Raw (R53)']].forEach(([c, l], i) => {
+      el('rect', { x: i * 245, y: -7, width: 10, height: 10, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 245 + 14, y: 2, fill: '#e6edf7', 'font-size': 10.4 }, lg);
+      tx.textContent = l;
+    });
+    const n = R54_DATA.length, slot = pw / n, bw = 42;
+    R54_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vals = isScore ? [d.base, d.bp, d.bo, d.raw] : (isR912 ? [d.b912, d.p912, d.o912, d.r912] : [d.bStk, d.pStk, d.oStk, d.rStk]);
+      const cols = ['#64748b', '#34d399', '#f59e0b', '#38bdf8'];
+      vals.forEach((v, k) => {
+        const x = cx + (k - 1.5) * (bw + 6) - bw / 2;
+        const y = v >= 0 ? Y(v) : y0, h = Math.max(2, Math.abs(Y(v) - y0));
+        const r = el('rect', { x, y, width: bw, height: h, rx: 4, fill: cols[k], class: 'hover-bar' }, svg);
+        const vl = el('text', { x: x + bw / 2, y: y - 5, 'text-anchor': 'middle', fill: cols[k] === '#64748b' ? '#cbd5e1' : cols[k], 'font-size': 10.5, 'font-weight': 700 }, svg);
+        vl.textContent = (isScore || isR912) ? ((v > 0 ? '+' : '') + v.toFixed(1)) : (v.toFixed(1) + '%');
+        bindTip(r, `<b>${d.lbl} (Run 54 Gate-3 · 16 seeds [5505..5520], 12 rd)</b><div class="mono" style="margin-top:4px">12-Rd: Base ${d.base} | BorderPlace ${d.bp} | <b style="color:#f59e0b">BorderOnly ${d.bo}</b> | <b style="color:#38bdf8">RawPlace ${d.raw}</b></div><div class="mono">Stuck: Base ${d.bStk}% | BP ${d.pStk}% | BO ${d.oStk}% | Raw ${d.rStk}%</div><div style="color:#8ea0bc;margin-top:3px">${d.note}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 18, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 11.5, 'font-weight': 700 }, svg);
+      xl.textContent = d.lbl;
+    });
+  }
+
+  // ==================== CHART: RUN 48 SUBTHRESHOLD RESONANCE & THETA ====================
+  let r48Mode = 'score';
+  function drawR48() {
+    const W = 1100, H = 235, ml = 48, mr = 18, mt = 28, mb = 36;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r48', W, H);
+    const isScore = r48Mode === 'score', isR912 = r48Mode === 'r912';
+    const yMin = 0, yMax = isScore ? 55 : (isR912 ? 22 : 36);
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    (isScore ? [0, 15, 30, 45, 55] : (isR912 ? [0, 5, 10, 15, 20] : [0, 10, 20, 30])).forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = (isScore || isR912) ? (tv > 0 ? '+' + tv : tv) : tv + '%';
+    });
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    [['#64748b','Base_4S_ACh'], ['#38bdf8','Resonate_Subthr (u)'], ['#c084fc','Theta_PhaseBind (8 Hz)'], ['#34d399','Resonate_Theta_Full'], ['#f87171','Osc_AntiPhase_Ctrl']].forEach(([c, l], i) => {
+      el('rect', { x: i * 204, y: -7, width: 10, height: 10, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 204 + 14, y: 2, fill: '#e6edf7', 'font-size': 10.2 }, lg);
+      tx.textContent = l;
+    });
+    const n = R48_DATA.length, slot = pw / n, bw = 34;
+    R48_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vals = isScore ? [d.base, d.res, d.th, d.full, d.ap] : (isR912 ? [d.b912, d.r912, d.t912, d.f912, d.a912] : [d.bStk, d.rStk, d.tStk, d.fStk, d.aStk]);
+      const cols = ['#64748b', '#38bdf8', '#c084fc', '#34d399', '#f87171'];
+      vals.forEach((v, k) => {
+        const x = cx + (k - 2) * (bw + 5) - bw / 2;
+        const y = v >= 0 ? Y(v) : y0, h = Math.max(2, Math.abs(Y(v) - y0));
+        const r = el('rect', { x, y, width: bw, height: h, rx: 4, fill: cols[k], class: 'hover-bar' }, svg);
+        const vl = el('text', { x: x + bw / 2, y: y - 5, 'text-anchor': 'middle', fill: cols[k] === '#64748b' ? '#cbd5e1' : cols[k], 'font-size': 10, 'font-weight': 700 }, svg);
+        vl.textContent = (isScore || isR912) ? ((v > 0 ? '+' : '') + v.toFixed(1)) : (v.toFixed(1) + '%');
+        bindTip(r, `<b>${d.lbl} (Run 48 Gate-3 · 16 seeds [4905..4920], 12 rd)</b><div class="mono" style="margin-top:4px">12-Rd: Base ${d.base} | <b style="color:#38bdf8">Res ${d.res}</b> | <b style="color:#c084fc">Theta ${d.th}</b> | <b style="color:#34d399">Full ${d.full}</b> | AntiPh ${d.ap}</div><div class="mono">R9–12: +${d.b912}→<b style="color:#34d399">+${d.f912}</b> · R9–12 Stk: ${d.bStk}%→<b style="color:#34d399">${d.fStk}%</b></div><div style="color:#8ea0bc;margin-top:3px">${d.note}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 18, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 11.5, 'font-weight': 700 }, svg);
+      xl.textContent = d.lbl;
+    });
+  }
+
+  // ==================== CHART: RUN 53 ALLOCENTRIC COGNITIVE MAP (16 SEEDS) ====================
+  let r53Mode = 'score';
+  function drawR53() {
+    const W = 1100, H = 235, ml = 48, mr = 18, mt = 28, mb = 36;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r53', W, H);
+    const isScore = r53Mode === 'score', isR912 = r53Mode === 'r912';
+    const yMin = 0, yMax = isScore ? 55 : (isR912 ? 22 : 34);
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    (isScore ? [0, 15, 30, 45, 55] : (isR912 ? [0, 5, 10, 15, 20] : [0, 10, 20, 30])).forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = (isScore || isR912) ? (tv > 0 ? '+' + tv : tv) : tv + '%';
+    });
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    [['#64748b','Base_4S_ACh'], ['#34d399','HD_Place_Map (Novelty Repel)'], ['#f59e0b','Place_Shuf_Ctrl (Random)'], ['#c084fc','Place_Attract_Inv (Open Homing)']].forEach(([c, l], i) => {
+      el('rect', { x: i * 245, y: -7, width: 10, height: 10, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 245 + 14, y: 2, fill: '#e6edf7', 'font-size': 10.4 }, lg);
+      tx.textContent = l;
+    });
+    const n = R53_DATA.length, slot = pw / n, bw = 42;
+    R53_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vals = isScore ? [d.base, d.hd, d.shuf, d.att] : (isR912 ? [d.b912, d.h912, d.s912, d.a912] : [d.bStk, d.hStk, d.sStk, d.aStk]);
+      const cols = ['#64748b', '#34d399', '#f59e0b', '#c084fc'];
+      vals.forEach((v, k) => {
+        const x = cx + (k - 1.5) * (bw + 6) - bw / 2;
+        const y = v >= 0 ? Y(v) : y0, h = Math.max(2, Math.abs(Y(v) - y0));
+        const r = el('rect', { x, y, width: bw, height: h, rx: 4, fill: cols[k], class: 'hover-bar' }, svg);
+        const vl = el('text', { x: x + bw / 2, y: y - 5, 'text-anchor': 'middle', fill: cols[k] === '#64748b' ? '#cbd5e1' : cols[k], 'font-size': 10.5, 'font-weight': 700 }, svg);
+        vl.textContent = (isScore || isR912) ? ((v > 0 ? '+' : '') + v.toFixed(1)) : (v.toFixed(1) + '%');
+        bindTip(r, `<b>${d.lbl} (Run 53 Gate-3 · 16 seeds [5405..5420], 12 rd)</b><div class="mono" style="margin-top:4px">12-Rd: Base ${d.base} | <b style="color:#34d399">HD_Map ${d.hd}</b> | Shuf ${d.shuf} | <b style="color:#c084fc">Attract ${d.att}</b></div><div class="mono">R9–12: +${d.b912}→<b style="color:#34d399">+${d.h912}</b> · R9–12 Stk: ${d.bStk}%→<b style="color:#34d399">${d.hStk}%</b></div><div style="color:#8ea0bc;margin-top:3px">${d.note}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 18, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 11.5, 'font-weight': 700 }, svg);
+      xl.textContent = d.lbl;
+    });
+  }
+
+  // ==================== CHART: RUN 52 PHASIC ACh & iSTDP (16 SEEDS) ====================
+  let r52Mode = 'score';
+  function drawR52() {
+    const W = 1100, H = 235, ml = 48, mr = 18, mt = 28, mb = 36;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r52', W, H);
+    const isScore = r52Mode === 'score', isR912 = r52Mode === 'r912';
+    const yMin = 0, yMax = isScore ? 55 : (isR912 ? 22 : 38);
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    (isScore ? [0, 15, 30, 45, 55] : (isR912 ? [0, 5, 10, 15, 20] : [0, 10, 20, 30])).forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = (isScore || isR912) ? (tv > 0 ? '+' + tv : tv) : tv + '%';
+    });
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    [['#64748b','Base_4S_Attn'], ['#34d399','ACh_Switch (Eyes vs L2a)'], ['#38bdf8','iSTDP_Balance'], ['#f87171','ACh_Inv_Ctrl (Inverted Phase)']].forEach(([c, l], i) => {
+      el('rect', { x: i * 240, y: -7, width: 10, height: 10, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 240 + 14, y: 2, fill: '#e6edf7', 'font-size': 10.5 }, lg);
+      tx.textContent = l;
+    });
+    const n = R52_DATA.length, slot = pw / n, bw = 42;
+    R52_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vals = isScore ? [d.base, d.ach, d.istdp, d.inv] : (isR912 ? [d.b912, d.a912, d.i912, d.v912] : [d.bStk, d.aStk, d.iStk, d.vStk]);
+      const cols = ['#64748b', '#34d399', '#38bdf8', '#f87171'];
+      vals.forEach((v, k) => {
+        const x = cx + (k - 1.5) * (bw + 6) - bw / 2;
+        const y = v >= 0 ? Y(v) : y0, h = Math.max(2, Math.abs(Y(v) - y0));
+        const r = el('rect', { x, y, width: bw, height: h, rx: 4, fill: cols[k], class: 'hover-bar' }, svg);
+        const vl = el('text', { x: x + bw / 2, y: v >= 0 ? y - 5 : y + h + 11, 'text-anchor': 'middle', fill: cols[k] === '#64748b' ? '#cbd5e1' : cols[k], 'font-size': 10.5, 'font-weight': 700 }, svg);
+        vl.textContent = (isScore || isR912) ? ((v > 0 ? '+' : '') + v.toFixed(1)) : (v.toFixed(1) + '%');
+        bindTip(r, `<b>${d.lbl} (Run 52 Gate-3 · 16 seeds [5305..5320], 12 rd)</b><div class="mono" style="margin-top:4px">12-Rd: Base ${d.base} | <b style="color:#34d399">ACh ${d.ach}</b> | iSTDP ${d.istdp} | <b style="color:#f87171">Inv ${d.inv}</b></div><div class="mono">R9–12: Base +${d.b912} | <b style="color:#34d399">ACh +${d.a912}</b> | R9–12 Stk: ${d.bStk}%→${d.aStk}%</div><div style="color:#8ea0bc;margin-top:3px">${d.note}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 18, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 11.5, 'font-weight': 700 }, svg);
+      xl.textContent = d.lbl;
+    });
+  }
+
+  // ==================== CHART: RUN 49 THREAT-SAFE ATTENTION ====================
+  function drawR49() {
+    const W = 1100, H = 240, ml = 46, mr = 18, mt = 26, mb = 38;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-r49-home', W, H);
+    const yMin = -24, yMax = 56;
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin));
+    [-20, -10, 0, 10, 20, 30, 40, 50].forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = tv > 0 ? '+' + tv : tv;
+    });
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    [['#64748b','Base_Off'], ['#f87171','DivNorm_All (no threat pop-out)'], ['#c084fc','ThreatSafe_WTA'], ['#34d399','DivNorm_ThreatSafe (pl.attnWta=1.0)']].forEach(([c, l], i) => {
+      el('rect', { x: i * 230, y: -7, width: 10, height: 10, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 230 + 14, y: 2, fill: '#e6edf7', 'font-size': 10.5 }, lg);
+      tx.textContent = l;
+    });
+    const n = R49_DATA.length, slot = pw / n, bw = 24, y0 = Y(0);
+    R49_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vals = [d.off, d.div, d.wta, d.dt], cols = ['#64748b', '#f87171', '#c084fc', '#34d399'];
+      vals.forEach((v, k) => {
+        const x = cx + (k - 1.5) * (bw + 3) - bw / 2;
+        const y = v >= 0 ? Y(v) : y0, h = Math.max(2, Math.abs(Y(v) - y0));
+        const r = el('rect', { x, y, width: bw, height: h, rx: 3, fill: cols[k], class: 'hover-bar' }, svg);
+        if (k === 3) {
+          const vl = el('text', { x: x + bw / 2, y: v >= 0 ? y - 4 : y + h + 11, 'text-anchor': 'middle', fill: '#34d399', 'font-size': 10, 'font-weight': 700 }, svg);
+          vl.textContent = (v > 0 ? '+' : '') + v.toFixed(1);
+        }
+        bindTip(r, `<b>${d.lbl} (Run 49 · 16 seeds [5001..5016])</b><div class="mono" style="margin-top:4px">Off: ${d.off} | DivAll: ${d.div} | WTA: ${d.wta} | <b style="color:#34d399">DivThreat: ${d.dt}</b></div><div style="color:#8ea0bc;margin-top:3px">${d.wins} · ${d.note}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 18, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 11, 'font-weight': 600 }, svg);
+      xl.textContent = d.lbl;
+    });
+  }
+
+  // ==================== CORE TRAJECTORY CHARTS ====================
+  let c1Mode = 'score';
+  function drawForaging() {
+    const W = 540, H = 265, ml = 42, mr = 14, mt = 18, mb = 48;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-foraging', W, H);
+    const isScore = c1Mode === 'score';
+    const yMin = 0, yMax = isScore ? 88 : 54;
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin));
+    (isScore ? [0, 20, 40, 60, 80] : [0, 10, 20, 30, 40, 50]).forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: '#25324a', 'stroke-dasharray': '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = isScore ? '+' + tv : tv + '%';
+    });
+    const n = FORAGING_DATA.length, slot = pw / n;
+    FORAGING_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      if (isScore) {
+        const bw = Math.min(20, slot * 0.34);
+        const r1 = el('rect', { x: cx - bw - 1, y: Y(d.c0), width: bw, height: Math.max(2, Y(0) - Y(d.c0)), rx: 3, fill: '#38bdf8', class: 'hover-bar' }, svg);
+        const r2 = el('rect', { x: cx + 1, y: Y(d.c1), width: bw, height: Math.max(2, Y(0) - Y(d.c1)), rx: 3, fill: '#34d399', class: 'hover-bar' }, svg);
+        const vl = el('text', { x: cx - bw / 2 - 1, y: Y(d.c0) - 4, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 9.5, 'font-weight': 700 }, svg);
+        vl.textContent = '+' + d.c0.toFixed(0);
+        const h = `<b>${d.label} (${d.run})</b><div class="mono" style="margin-top:3px">c0: <b>+${d.c0}</b> · c1/flip: <b>+${d.c1}</b> · stk: <b>${d.stk}%</b> · w: ${d.wires}</div><div style="color:#8ea0bc">${d.note}</div>`;
+        bindTip(r1, h); bindTip(r2, h);
+      } else {
+        const bw = Math.min(30, slot * 0.5);
+        const col = d.stk > 25 ? '#f87171' : d.stk > 13 ? '#f59e0b' : '#34d399';
+        const r = el('rect', { x: cx - bw / 2, y: Y(d.stk), width: bw, height: Math.max(2, Y(0) - Y(d.stk)), rx: 3, fill: col, class: 'hover-bar' }, svg);
+        const vl = el('text', { x: cx, y: Y(d.stk) - 4, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 9.8, 'font-weight': 700 }, svg);
+        vl.textContent = d.stk.toFixed(1) + '%';
+        bindTip(r, `<b>${d.label} (${d.run})</b><div class="mono">Wall-stuck: <b>${d.stk}%</b></div><div style="color:#8ea0bc">${d.note}</div>`);
+      }
+      const xl = el('text', { x: cx, y: H - mb + 14, 'text-anchor': 'middle', fill: '#8ea0bc', 'font-size': 9.6, transform: `rotate(-14 ${cx} ${H - mb + 14})` }, svg);
+      xl.textContent = d.label;
+    });
+  }
+
+  let c2Mode = 'total';
+  function drawPredator() {
+    const W = 540, H = 265, ml = 42, mr = 14, mt = 18, mb = 48;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-predator', W, H);
+    const isTot = c2Mode === 'total';
+    const yMin = isTot ? -26 : -14, yMax = isTot ? 6 : 9;
+    const Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin));
+    el('rect', { x: ml, y: mt, width: pw, height: Math.max(0, Y(0) - mt), fill: '#34d399', 'fill-opacity': 0.08 }, svg);
+    (isTot ? [-25,-20,-15,-10,-5,0,5] : [-12,-8,-4,0,4,8]).forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#34d399' : '#25324a', 'stroke-width': tv === 0 ? 1.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: tv === 0 ? '#34d399' : '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = tv > 0 ? '+' + tv : tv;
+    });
+    const n = PREDATOR_DATA.length, slot = pw / n;
+    const pts = PREDATOR_DATA.map((d, i) => [ml + (i + 0.5) * slot, Y(isTot ? d.total : d.r58)]);
+    el('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: '#38bdf8', 'stroke-width': 2.2 }, svg);
+    PREDATOR_DATA.forEach((d, i) => {
+      const [cx, cy] = pts[i], val = isTot ? d.total : d.r58;
+      const col = val >= 0 ? '#34d399' : val >= -6 ? '#38bdf8' : '#f87171';
+      const c = el('circle', { cx, cy, r: 5.2, fill: col, stroke: '#121826', 'stroke-width': 1.6, class: 'hover-pt' }, svg);
+      const vl = el('text', { x: cx, y: val >= 0 ? cy - 9 : cy + 14, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 9.5, 'font-weight': 700 }, svg);
+      vl.textContent = (val > 0 ? '+' : '') + val.toFixed(1);
+      bindTip(c, `<b>${d.label} (${d.run})</b><div class="mono">Total: <b>${d.total}</b> · R5–8: <b>${d.r58}</b> · stk: ${d.stk}%</div><div style="color:#8ea0bc">${d.note}</div>`);
+      const xl = el('text', { x: cx, y: H - mb + 14, 'text-anchor': 'middle', fill: '#8ea0bc', 'font-size': 9.3, transform: `rotate(-16 ${cx} ${H - mb + 14})` }, svg);
+      xl.textContent = d.label;
+    });
+  }
+
+  function draw0Wire() {
+    const W = 1080, H = 240, ml = 46, mr = 20, mt = 18, mb = 44;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-0wire', W, H);
+    const Y = v => mt + ph * (1 - v / 88);
+    [0, 20, 40, 60, 80].forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: '#25324a', 'stroke-dasharray': '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = '+' + tv;
+    });
+    const yRef = Y(55.5);
+    el('line', { x1: ml, x2: W - mr, y1: yRef, y2: yRef, stroke: '#f59e0b', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, svg);
+    const rt = el('text', { x: W - mr - 4, y: yRef - 6, 'text-anchor': 'end', fill: '#f59e0b', 'font-size': 10.5, 'font-weight': 700 }, svg);
+    rt.textContent = '100%-Prewired G8 Ceiling (+55.5)';
+    const n = ZEROWIRE_DATA.length, slot = pw / n, bw = 28;
+    ZEROWIRE_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const r1 = el('rect', { x: cx - bw - 2, y: Y(d.c0), width: bw, height: Math.max(2, Y(0) - Y(d.c0)), rx: 3, fill: '#38bdf8', class: 'hover-bar' }, svg);
+      const r2 = el('rect', { x: cx + 2, y: Y(d.sec), width: bw, height: Math.max(2, Y(0) - Y(d.sec)), rx: 3, fill: '#f59e0b', class: 'hover-bar' }, svg);
+      const l1 = el('text', { x: cx - bw / 2 - 2, y: Y(d.c0) - 4, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 10, 'font-weight': 700 }, svg);
+      l1.textContent = '+' + d.c0.toFixed(1);
+      const l2 = el('text', { x: cx + bw / 2 + 2, y: Y(d.sec) - 4, 'text-anchor': 'middle', fill: '#f59e0b', 'font-size': 9.5 }, svg);
+      l2.textContent = '+' + d.sec.toFixed(1);
+      const xl = el('text', { x: cx, y: H - mb + 15, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 10.5, 'font-weight': 600 }, svg);
+      xl.textContent = d.label;
+      const sub = el('text', { x: cx, y: H - mb + 29, 'text-anchor': 'middle', fill: '#8ea0bc', 'font-size': 9.5 }, svg);
+      sub.textContent = `${d.run} (${d.w} w)`;
+      const h = `<b>${d.label} (${d.run})</b><div class="mono">normal_c0: <b>+${d.c0}</b> · ${d.secLbl}: <b>+${d.sec}</b> · Wires: ${d.w}</div><div style="color:#8ea0bc">${d.note}</div>`;
+      bindTip(r1, h); bindTip(r2, h);
+    });
+  }
+
+  // ==================== STRETCHING CHARTS ====================
+  let csFilter = 'all';
+  function drawStretchPaired() {
+    const rows = csFilter === 'all' ? STRETCH_PAIRED : STRETCH_PAIRED.filter(r => r.reg === csFilter);
+    const W = 540, H = 265, ml = 42, mr = 14, mt = 24, mb = 48;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-stretch-paired', W, H);
+    const yMin = -22, yMax = 50, Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    [-20, -10, 0, 10, 20, 30, 40, 50].forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10 }, svg);
+      t.textContent = tv > 0 ? '+' + tv : tv;
+    });
+    const n = rows.length, slot = pw / n, bw = Math.min(20, slot * 0.36);
+    rows.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const drawB = (x, v, col) => el('rect', { x, y: v >= 0 ? Y(v) : y0, width: bw, height: Math.max(2, Math.abs(Y(v) - y0)), rx: 3, fill: col, class: 'hover-bar' }, svg);
+      const r1 = drawB(cx - bw - 1, d.stretch, '#34d399');
+      const r2 = drawB(cx + 1, d.birth, '#64748b');
+      const h = `<b>${d.arm}</b><div class="mono">Stretch: <b style="color:#34d399">${d.stretch>0?'+':''}${d.stretch}</b> vs Birth: <b>${d.birth>0?'+':''}${d.birth}</b> (${d.wins})</div>`;
+      bindTip(r1, h); bindTip(r2, h);
+      const xl = el('text', { x: cx, y: H - mb + 14, 'text-anchor': 'middle', fill: '#8ea0bc', 'font-size': 9.2, transform: `rotate(-18 ${cx} ${H - mb + 14})` }, svg);
+      xl.textContent = d.id;
+    });
+  }
+
+  function drawCohorts() {
+    const W = 540, H = 265, ml = 42, mr = 14, mt = 18, mb = 36;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-cohorts', W, H);
+    const Y = v => mt + ph * (1 - v / 100);
+    [0, 25, 50, 75, 100].forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 50 ? '#f87171' : '#25324a', 'stroke-dasharray': tv === 50 ? '5 4' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: tv === 50 ? '#f87171' : '#8ea0bc', 'font-size': 10.5 }, svg);
+      t.textContent = tv + '%';
+    });
+    const yAvg = Y(70.8);
+    el('line', { x1: ml, x2: W - mr, y1: yAvg, y2: yAvg, stroke: '#34d399', 'stroke-width': 1.6, 'stroke-dasharray': '6 4' }, svg);
+    const avt = el('text', { x: W - mr - 4, y: yAvg - 5, 'text-anchor': 'end', fill: '#34d399', 'font-size': 10, 'font-weight': 700 }, svg);
+    avt.textContent = '8-Cohort Mean: 70.8% (272/384)';
+    const n = STRETCH_COHORTS.length, slot = pw / n, bw = Math.min(34, slot * 0.56);
+    STRETCH_COHORTS.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const r = el('rect', { x: cx - bw / 2, y: Y(d.pct), width: bw, height: Math.max(2, Y(0) - Y(d.pct)), rx: 4, fill: i >= 6 ? '#f59e0b' : '#c084fc', class: 'hover-bar' }, svg);
+      const vl = el('text', { x: cx, y: Y(d.pct) - 5, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 9.8, 'font-weight': 700 }, svg);
+      vl.textContent = d.pct.toFixed(0) + '%';
+      const xl = el('text', { x: cx, y: H - mb + 16, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 10.5, 'font-weight': 600 }, svg);
+      xl.textContent = d.label;
+      bindTip(r, `<b>${d.label} (${d.frac} = ${d.pct}%)</b><div style="color:#8ea0bc;margin-top:3px">${d.note}</div>`);
+    });
+  }
+
+  function drawAblations() {
+    const W = 1080, H = 200, ml = 140, mr = 60, mt = 14, mb = 24;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-ablations', W, H);
+    const X = v => ml + pw * ((v - (-12)) / (8 - (-12))), x0 = X(0);
+    el('line', { x1: x0, x2: x0, y1: mt, y2: H - mb, stroke: '#e6edf7', 'stroke-opacity': 0.45 }, svg);
+    const rowH = ph / ABLATION_DATA.length;
+    ABLATION_DATA.forEach((d, i) => {
+      const cy = mt + (i + 0.5) * rowH, bh = rowH * 0.58;
+      const x = d.val >= 0 ? x0 : X(d.val), w = Math.max(3, Math.abs(X(d.val) - x0));
+      const r = el('rect', { x, y: cy - bh / 2, width: w, height: bh, rx: 4, fill: d.col, class: 'hover-bar' }, svg);
+      const lbl = el('text', { x: ml - 10, y: cy + 4, 'text-anchor': 'end', fill: '#e6edf7', 'font-size': 11, 'font-weight': 600 }, svg);
+      lbl.textContent = d.label;
+      const valTxt = el('text', { x: d.val >= 0 ? x + w + 8 : x - 8, y: cy + 4, 'text-anchor': d.val >= 0 ? 'start' : 'end', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+      valTxt.textContent = `${d.val > 0 ? '+' : ''}${d.val} · ${d.sub}`;
+      bindTip(r, `<b>${d.label}</b><div class="mono">${d.val} (${d.sub})</div><div style="color:#8ea0bc">${d.note}</div>`);
+    });
+  }
+
+  // ==================== FRONTIERS CHARTS ====================
+  function drawAlien() {
+    const W = 540, H = 260, ml = 42, mr = 14, mt = 28, mb = 38;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-alien', W, H);
+    const yMin = -10, yMax = 80, Y = v => mt + ph * (1 - (v - yMin) / (yMax - yMin)), y0 = Y(0);
+    [0, 20, 40, 60, 80].forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: tv === 0 ? '#e6edf7' : '#25324a', 'stroke-opacity': tv === 0 ? 0.5 : 1, 'stroke-dasharray': tv === 0 ? '' : '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10 }, svg);
+      t.textContent = '+' + tv;
+    });
+    const lg = el('g', { transform: `translate(${ml}, 10)` }, svg);
+    [['#34d399','WS-9 (0-Wire)'], ['#38bdf8','T-6 Prewired'], ['#f87171','v3h Frozen'], ['#64748b','Shuffled']].forEach(([c, l], i) => {
+      el('rect', { x: i * 115, y: -7, width: 9, height: 9, rx: 2, fill: c }, lg);
+      const tx = el('text', { x: i * 115 + 13, y: 1, fill: '#e6edf7', 'font-size': 10 }, lg);
+      tx.textContent = l;
+    });
+    const n = ALIEN_DATA.length, slot = pw / n, bw = 16;
+    ALIEN_DATA.forEach((d, i) => {
+      const cx = ml + (i + 0.5) * slot;
+      const vs = [d.ws9, d.t6, d.v3h, d.shuf], cs = ['#34d399', '#38bdf8', '#f87171', '#64748b'];
+      vs.forEach((v, k) => {
+        const x = cx + (k - 1.5) * (bw + 2) - bw / 2;
+        const r = el('rect', { x, y: v >= 0 ? Y(v) : y0, width: bw, height: Math.max(2, Math.abs(Y(v) - y0)), rx: 2, fill: cs[k], class: 'hover-bar' }, svg);
+        bindTip(r, `<b>${d.label} (Run 27)</b><div class="mono">WS-9: <b style="color:#34d399">${d.ws9}</b> | T-6: ${d.t6} | v3h: ${d.v3h} | Shuf: ${d.shuf}</div>`);
+      });
+      const xl = el('text', { x: cx, y: H - mb + 16, 'text-anchor': 'middle', fill: '#e6edf7', 'font-size': 10 }, svg);
+      xl.textContent = d.label;
+    });
+  }
+
+  function drawReversal() {
+    const W = 540, H = 260, ml = 46, mr = 18, mt = 16, mb = 38;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-reversal', W, H);
+    const X = v => ml + pw * ((v - 30) / (72 - 30)), Y = v => mt + ph * (1 - (v - (-26)) / (22 - (-26)));
+    el('rect', { x: X(58), y: mt, width: W - mr - X(58), height: Math.max(0, Y(0) - mt), fill: '#34d399', 'fill-opacity': 0.08 }, svg);
+    el('line', { x1: ml, x2: W - mr, y1: Y(0), y2: Y(0), stroke: '#34d399', 'stroke-opacity': 0.6 }, svg);
+    [40, 50, 60, 70].forEach(tv => {
+      const x = X(tv);
+      el('line', { x1: x, x2: x, y1: mt, y2: H - mb, stroke: '#25324a', 'stroke-dasharray': '3 3' }, svg);
+      const t = el('text', { x, y: H - mb + 15, 'text-anchor': 'middle', fill: '#8ea0bc', 'font-size': 10 }, svg);
+      t.textContent = '+' + tv;
+    });
+    [-20, -10, 0, 10, 20].forEach(tv => {
+      const y = Y(tv);
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, stroke: '#25324a', 'stroke-dasharray': '3 3' }, svg);
+      const t = el('text', { x: ml - 6, y: y + 4, 'text-anchor': 'end', fill: '#8ea0bc', 'font-size': 10 }, svg);
+      t.textContent = tv > 0 ? '+' + tv : tv;
+    });
+    const xLbl = el('text', { x: ml + pw / 2, y: H - 4, 'text-anchor': 'middle', fill: '#8ea0bc', 'font-size': 10.5 }, svg);
+    xLbl.textContent = 'Stable normal_c0 Score (higher = better) →';
+    REVERSAL_DATA.forEach(d => {
+      const cx = X(d.stable), cy = Y(d.flipR58);
+      const c = el('circle', { cx, cy, r: 7, fill: d.col, stroke: '#121826', 'stroke-width': 2, class: 'hover-pt' }, svg);
+      const t = el('text', { x: cx - 9, y: cy - 9, 'text-anchor': 'end', fill: '#e6edf7', 'font-size': 9.8, 'font-weight': 600 }, svg);
+      t.textContent = d.label;
+      bindTip(c, `<b>${d.label}</b><div class="mono">Stable c0: <b>+${d.stable}</b> · Post-Flip R5–8: <b>${d.flipR58>0?'+':''}${d.flipR58}</b></div><div style="color:#8ea0bc">${d.note}</div>`);
+    });
+  }
+
+  function drawCrossTask() {
+    const W = 1080, H = 215, ml = 165, mr = 140, mt = 14, mb = 22;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const svg = makeSvg('chart-crosstask', W, H);
+    const X = v => ml + pw * (v / 85), rowH = ph / CROSSTASK_DATA.length;
+    CROSSTASK_DATA.forEach((d, i) => {
+      const cy = mt + (i + 0.5) * rowH, bh = rowH * 0.34;
+      const r1 = el('rect', { x: ml, y: cy - bh - 1, width: Math.max(3, X(d.champ) - ml), height: bh, rx: 3, fill: '#34d399', class: 'hover-bar' }, svg);
+      const r2 = el('rect', { x: ml, y: cy + 1, width: Math.max(3, X(d.base) - ml), height: bh, rx: 3, fill: '#64748b', class: 'hover-bar' }, svg);
+      const lbl = el('text', { x: ml - 10, y: cy + 4, 'text-anchor': 'end', fill: '#e6edf7', 'font-size': 11, 'font-weight': 600 }, svg);
+      lbl.textContent = d.label;
+      const vt = el('text', { x: X(d.champ) + 8, y: cy + 3, fill: '#34d399', 'font-size': 10.5, 'font-weight': 700 }, svg);
+      vt.textContent = `${d.champ} vs ${d.base} (${d.champName})`;
+      const h = `<b>${d.label}</b><div class="mono">Champion: <b style="color:#34d399">${d.champ}</b> vs Base: ${d.base} (${d.unit})</div><div style="color:#8ea0bc">${d.champName}</div>`;
+      bindTip(r1, h); bindTip(r2, h);
+    });
+  }
+
+  // ==================== LEDGER TABLE ====================
+  let lFilter = 'all', lQuery = '';
+  function badgeClass(s) {
+    if (s === 'BREAKTHROUGH') return 'b-win';
+    if (s === 'CONFIRMED') return 'b-info';
+    if (s === 'HONEST NULL') return 'b-null';
+    if (s === 'RUNNING') return 'b-run';
+    return 'b-queue';
+  }
+  function renderLedger() {
+    const q = lQuery.trim().toLowerCase();
+    const rows = LEDGER_ROWS.filter(r => {
+      if (lFilter !== 'all' && !r.tags.includes(lFilter)) return false;
+      if (!q) return true;
+      return (r.run + ' ' + r.status + ' ' + r.model + ' ' + r.seeds + ' ' + r.metric + ' ' + r.note).toLowerCase().includes(q);
+    });
+    document.getElementById('ledgerBody').innerHTML = rows.map(r => `
+      <tr>
+        <td class="mono" style="font-weight:700;color:var(--c1);white-space:nowrap">${r.run}</td>
+        <td><span class="badge ${badgeClass(r.status)}">${r.status}</span></td>
+        <td style="font-weight:600">${r.model}</td>
+        <td class="mono" style="color:var(--muted);white-space:nowrap">${r.seeds}</td>
+        <td class="mono" style="white-space:nowrap">${r.w}</td>
+        <td class="mono" style="color:var(--c2)">${r.metric}</td>
+        <td style="color:var(--muted)">${r.note}</td>
+      </tr>
+    `).join('');
+  }
+
+  // ==================== WIRING INTERACTIVITY ====================
+  document.querySelectorAll('.nav .btn').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.nav .btn').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+  }));
+  document.querySelectorAll('[data-r50]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-r50]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); r50Key = b.dataset.r50; drawR50();
+  }));
+  document.querySelectorAll('[data-r51]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-r51]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); r51Mode = b.dataset.r51; drawR51();
+  }));
+  document.querySelectorAll('[data-r52]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-r52]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); r52Mode = b.dataset.r52; drawR52();
+  }));
+  document.querySelectorAll('[data-r53]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-r53]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); r53Mode = b.dataset.r53; drawR53();
+  }));
+  document.querySelectorAll('[data-r48]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-r48]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); r48Mode = b.dataset.r48; drawR48();
+  }));
+  document.querySelectorAll('[data-r56]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-r56]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); r56Mode = b.dataset.r56; drawR56();
+  }));
+  document.querySelectorAll('[data-r54]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-r54]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); r54Mode = b.dataset.r54; drawR54();
+  }));
+  document.querySelectorAll('[data-c1]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-c1]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); c1Mode = b.dataset.c1; drawForaging();
+  }));
+  document.querySelectorAll('[data-c2]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-c2]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); c2Mode = b.dataset.c2; drawPredator();
+  }));
+  document.querySelectorAll('[data-cs]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-cs]').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); csFilter = b.dataset.cs; drawStretchPaired();
+  }));
+  document.querySelectorAll('#ledgerFilters .pill').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#ledgerFilters .pill').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); lFilter = b.dataset.f; renderLedger();
+  }));
+  document.getElementById('ledgerSearch').addEventListener('input', e => { lQuery = e.target.value; renderLedger(); });
+
+  // Initial render
+  drawR56(); drawR54(); drawR48(); drawR53(); drawR50(); drawR51(); drawR52(); drawR49();
+  drawForaging(); drawPredator(); draw0Wire();
+  drawStretchPaired(); drawCohorts(); drawAblations();
+  drawAlien(); drawReversal(); drawCrossTask();
+  renderLedger();
+})();
 </script>
 </body>
 </html>

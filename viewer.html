@@ -24,9 +24,19 @@
   #canvasBox canvas:active { cursor: grabbing; }
   #tip { position: absolute; pointer-events: none; background: rgba(20,22,26,.95); border: 1px solid #3a404b; border-radius: 5px; padding: 4px 7px; font-size: 12px; max-width: 420px; display: none; z-index: 5; }
   #busy { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(13,16,20,.7); font-size: 15px; z-index: 6; }
-  aside { flex: 0 0 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+  aside { flex: 0 0 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
   .panel { background: var(--panel); border-radius: 8px; padding: 8px 10px; }
-  .panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; font-weight: 600; }
+  .panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  #cvArena { width: 100%; height: auto; aspect-ratio: 7 / 5; display: block; border-radius: 5px; background: #f4f1ea; margin-bottom: 6px; }
+  .ctrlRow { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-bottom: 5px; }
+  .ctrlRow select, .ctrlRow button { font-size: 11.5px; padding: 2px 6px; }
+  .gStatGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-family: ui-monospace, monospace; font-size: 11px; background: #14171d; border: 1px solid #282e38; border-radius: 5px; padding: 5px 7px; }
+  .gStatGrid b { color: var(--fg); }
+  .gBadge { font-size: 10px; padding: 1px 6px; border-radius: 99px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+  .gBadge.green { background: #173b24; color: #4ce886; } .gBadge.red { background: #3f1820; color: #ff6b7a; }
+  .ws9Row { display: flex; gap: 4px; align-items: center; margin-top: 5px; font-size: 10.5px; color: var(--dim); }
+  .ws9Bar { flex: 1; height: 7px; background: #262c36; border-radius: 3px; overflow: hidden; }
+  .ws9Bar i { display: block; height: 100%; background: linear-gradient(90deg, #38e8ff, #ffd84d); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
   label.chk { display: flex; gap: 5px; align-items: center; font-size: 12px; white-space: nowrap; cursor: pointer; }
   .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 11.5px; }
@@ -94,6 +104,42 @@
     </div>
   </div>
   <aside>
+    <div class="panel" id="livePanel" style="display:none">
+      <h2><span>Live Bug + Glia Lab</span><span id="colorBadge" class="gBadge green">GREEN = food</span></h2>
+      <canvas id="cvArena" width="700" height="500"></canvas>
+      <div class="ctrlRow">
+        <label class="chk">body <select id="selMorph">
+          <option value="normal">Normal body</option>
+          <option value="inverted_eyes">Sperry 180° Eyes</option>
+          <option value="swapped_wheels">Swapped Wheels</option>
+          <option value="birth_blind_3eye">3-Eye Birth Blind</option>
+          <option value="garden">Garden Obstacles</option>
+        </select></label>
+        <label class="chk">world <select id="selTask">
+          <option value="c0">Normal (c0)</option>
+          <option value="c1">Swapped (c1)</option>
+          <option value="hard">Hard (predator)</option>
+          <option value="shoot">Shoot (flash + fire)</option>
+          <option value="shoot_pred">Shoot + Hunter</option>
+        </select></label>
+      </div>
+      <div class="ctrlRow">
+        <label class="chk">sim <select id="selRunSpd">
+          <option value="1">1× slow</option>
+          <option value="2" selected>2× live</option>
+          <option value="6">6× fast</option>
+          <option value="15">15× turbo</option>
+        </select></label>
+        <button id="btnFlip" title="Swap food & poison colors right now (mid-life reversal)">⇄ Flip colors</button>
+        <button id="btnResetLife" title="Restart from Round 1, tick 0 (resets learned weights & WS-9 wires to 0)">↺ Reset life</button>
+      </div>
+      <div id="stretchBar" class="ctrlRow" style="display:none;background:#141b24;border:1px solid #2b4560;border-radius:5px;padding:4px 7px;justify-content:space-between">
+        <span id="stretchStageLbl" style="font-size:11px;color:#38e8ff;font-weight:600">Stage 1: Embryo (Coarse 3-Zone)</span>
+        <button id="btnNextStage" title="Jump immediately to the next developmental stretching stage (1 -> 2 -> 3)">⏩ Next Stage</button>
+      </div>
+      <div id="gliaStats" class="gStatGrid"></div>
+      <div id="ws9Bars"></div>
+    </div>
     <div class="panel"><h2>Layers</h2>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
         <label class="chk">morphogen <select id="selChem"></select></label>
@@ -131,6 +177,7 @@
 <script src="js/envs/bandit.js"></script>
 <script src="js/envs/reward_evolved.js"></script>
 <script src="js/ui/devview.js"></script>
+<script src="js/ui/glia_viewer.js"></script>
 <script src="js/ui/viewer.js"></script>
 </body>
 </html>

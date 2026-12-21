@@ -197,6 +197,7 @@ function phenotype(g, spec) {
 }
 // opts: { seed (developmental noise; default the genome's own), spec (IO spec; default current env), record }
 function growCell(d, opts) {
+  if (d.sc && d.sc.univGrow > 0) return growUniversal(d, opts);   // opt-in coordinate-free modular universal growth (0=off, bit-identical)
   if (d.kind === 'regions') return growRegions(d, opts);   // v21 multi-region genome (regions.js)
   opts = opts || {};
   const spec = opts.spec || currentEnv().spec, IN = spec.inputs, OUT = spec.outputs, nIn = IN.length, nOut = OUT.length;
@@ -290,7 +291,15 @@ function growCell(d, opts) {
   // sensor axons start where the spec puts them (in spec.coneOrder: the order matters for the noise stream);
   // channels with ownRng draw their noise from a separate stream (added later without disturbing old genomes)
   const rgOwn = mulberry32(((opts.seed != null ? opts.seed : d.seed) ^ 0x5bd1e995) >>> 0);
-  for (const i of spec.coneOrder) { const c = IN[i]; sensorCone(i, c.at[0], c.at[1], c.tag); if (c.ownRng) cones[cones.length - 1].rng = rgOwn; }
+  // opt-in plan constant uniformTile (absent / 0 = off, bit-identical):
+  //   1: evenly tiles all nIn sensor channels by index across [-0.92, +0.92] with uniform tag 1
+  //   2: uses generic spec positions IN[i].at[0] with uniform tag 1 and laminar separation by IN[i].group
+  const uTileMode = sc.uniformTile > 1.5 ? 2 : sc.uniformTile > 0.5 ? 1 : 0;
+  const uTile = uTileMode > 0, uInX = i => nIn <= 1 ? 0 : -0.92 + 1.84 * i / (nIn - 1);
+  const uGroups = uTileMode === 2 ? [] : null;
+  const uInGrp = uTileMode === 2 ? IN.map(c => { let k = uGroups.indexOf(c.group); if (k < 0) { k = uGroups.length; uGroups.push(c.group); } return k; }) : null;
+  const uNGrp = uGroups ? Math.max(1, uGroups.length) : 1;
+  for (const i of spec.coneOrder) { const c = IN[i]; sensorCone(i, uTileMode === 1 ? uInX(i) : c.at[0], uTile ? 1 : c.at[1], uTile ? 1 : c.tag); if (c.ownRng) cones[cones.length - 1].rng = rgOwn; }
   if (mirror) {   // sensor twins (spec 'mirror'); midline sensors get no sideways noise
     const byIdx = new Map(cones.map(c => [-1 - c.pre, c]));
     IN.forEach((c, i) => { if (c.mirror != null && c.mirror > i) { const a = byIdx.get(i), b = byIdx.get(c.mirror); a.twin = b; b.isTwin = true; }
@@ -298,13 +307,15 @@ function growCell(d, opts) {
   }
   // topographic labels (gene TOPO, width sc.topoW)
   const recvOn = sc.plastRecv > 0.5;
-  const topoOn = sc.topoW > 0.005, inLabel = IN.map(c => c.topo != null ? c.topo : c.at[0]), outLabel = OUT.map(c => c.topo != null ? c.topo : c.pos[0]);
+  const topoOn = sc.topoW > 0.005, inLabel = IN.map((c, i) => uTileMode === 1 ? uInX(i) : uTileMode === 2 ? c.at[0] : (c.topo != null ? c.topo : c.at[0])), outLabel = OUT.map(c => c.topo != null ? c.topo : c.pos[0]);
   const topoMatch = (a, b) => Math.exp(-(((a - b) / sc.topoW) ** 2));
-  const snapLabels = IN.filter(c => c.topo != null).map(c => c.topo);
+  const snapLabels = uTileMode === 1 ? inLabel.slice() : uTileMode === 2 ? Array.from(new Set(inLabel)) : IN.filter(c => c.topo != null).map(c => c.topo);
   // v20 plan constant topoOut (not mutated; absent = off): labels also snap to the OUTPUT labels, so action columns form under
   // every output even where no input channel sits (actor of plan rewardK: K arms, C contexts)
-  if (sc.topoOut > 0.5) for (const c of OUT) if (c.topo != null && !snapLabels.includes(c.topo)) snapLabels.push(c.topo);
-  const cellLabel = x => { if (sc.topoSnap <= 0.5 || !snapLabels.length) return x; let b = snapLabels[0]; for (const l of snapLabels) if (Math.abs(l - x) < Math.abs(b - x)) b = l; return b; };
+  if (!uTile && sc.topoOut > 0.5) for (const c of OUT) if (c.topo != null && !snapLabels.includes(c.topo)) snapLabels.push(c.topo);
+  const cellLabel = (x, isOutProj) => {
+    if (uTile && isOutProj && outLabel.length) { let b = outLabel[0]; for (const l of outLabel) if (Math.abs(l - x) < Math.abs(b - x)) b = l; return b; }
+    if (sc.topoSnap <= 0.5 || !snapLabels.length) return x; let b = snapLabels[0]; for (const l of snapLabels) if (Math.abs(l - x) < Math.abs(b - x)) b = l; return b; };
   const outOrder = OUT.map((o, m) => m), outMirror = OUT.map((o, m) => o.mirror != null ? o.mirror : m);
   // hunger / request state (genes hunger, request; UI toggles params.cellHunger, params.cellRequest)
   const hungOn = sc.hunger > 0 && params.cellHunger !== false, reqOn = sc.request > 0 && params.cellRequest !== false;
@@ -335,7 +346,24 @@ function growCell(d, opts) {
       let w, plastic;
       if (cn.sensor) { w = (sc.wDiffuse > 0 && IN[-1 - cn.pre].diffuse ? sc.wDiffuse : sc.wIn) * score;   // v20 plan constant wDiffuse (absent = wIn): weight of broadcast (diffuse) inputs
         plastic = postCell && !recvOn ? postCell.o[CO.PLAST] > 0.5 : false; }
-      else { w = sc.wHid * score * (preCell.o[CO.INH] > 0.5 ? -1 : 1); plastic = preCell.o[CO.PLAST] > 0.5 && (!recvOn || (!!postCell && postCell.o[CO.RECV] > 0.5)); }
+      else {
+        let pf = 1;
+        const oppRef = Math.abs(sc.oppSurround || 0) > 1.5;
+        if (recvOn && preCell.o[CO.PLAST] > 0.5 && postCell) {
+          const isR = postCell.o[CO.RECV] > 0.5, isRefProj = oppRef && !isR && postCell.o[CO.PROJ] > 0.5;
+          if (sc.oppSurround && (oppRef ? isRefProj : isR)) {
+            const dx = preCell.topo - postCell.topo, sw = sc.oppSurroundW > 0 ? sc.oppSurroundW : 0.5, g0 = Math.exp(-((dx / sw) ** 2));
+            const center = (sc.oppSurround > 0) !== (postCell.o[CO.INH] > 0.5);
+            pf *= Math.max(1e-3, center ? g0 : 1 - g0);
+          }
+          if (sc.topoProj > 0 && isR) {
+            const dx = preCell.topo - postCell.topo;
+            pf *= Math.max(1e-3, Math.exp(-((dx / sc.topoProj) ** 2)));
+          }
+        }
+        w = sc.wHid * score * pf * (preCell.o[CO.INH] > 0.5 ? -1 : 1);
+        plastic = preCell.o[CO.PLAST] > 0.5 && (!recvOn || (!!postCell && postCell.o[CO.RECV] > 0.5));
+      }
       syns.push(cn.fibre ? { pre: cn.pre, post: postKey, w, plastic, t, fibre: true } : { pre: cn.pre, post: postKey, w, plastic, t }); cn.nsyn++;
       if (typeof postKey === 'string' && w > 0) outIn[+postKey.slice(1)]++;
       if (rec) { syns[syns.length - 1].ri = rec.synA.length / 7; rec.synA.push(cn.pre, typeof postKey === 'number' ? postKey : -1 - +postKey.slice(1), t, cn.x, cn.y, w, plastic ? 1 : 0); }
@@ -351,10 +379,11 @@ function growCell(d, opts) {
       { const ex = sx(i) - cn.x, ey = sx(j) - cn.y, d2 = ex * ex + ey * ey;   // squared-distance prefilter; exact hypot only near the edge
         if (d2 > rad2hi || (d2 >= rad2lo && Math.hypot(ex, ey) > cn.rad)) continue; }
       let score;
+      if (uTileMode === 2 && cn.sensor && (j % uNGrp) !== uInGrp[-1 - cn.pre]) continue;
       if (cn.sensor) score = c.o[tagOut(cn.tag)];
       else { const co = c.o; score = 0; for (let k = 0; k < 8; k++) score += S[CO.S + k] * co[CO.T + k];
         if (S[CO.S8] > 0.05) score += S[CO.S8] * co[CO.T8]; }
-      if (topoOn && c.o[CO.TOPO] > 0.5 && ((cn.sensor && !IN[-1 - cn.pre].diffuse) || topoPre) && !(recvOn && !cn.sensor && S[CO.PLAST] > 0.5 && c.o[CO.RECV] > 0.5) && !(cn.fibre && c.o[CO.CLAW] > 0.5)) score *= topoMatch(cn.sensor ? sLab : preCell.topo, c.topo);   // both sides carry labels
+      if (topoOn && c.o[CO.TOPO] > 0.5 && ((cn.sensor && !IN[-1 - cn.pre].diffuse) || topoPre) && !(recvOn && !cn.sensor && S[CO.PLAST] > 0.5 && (c.o[CO.RECV] > 0.5 || (Math.abs(sc.oppSurround || 0) > 1.5 && c.o[CO.PROJ] > 0.5))) && !(cn.fibre && c.o[CO.CLAW] > 0.5)) score *= topoMatch(cn.sensor ? sLab : preCell.topo, c.topo);   // both sides carry labels
       if (score > sc.theta) make(id, score, c);
       else if (cn.sensor && demOn && demLive && cn.nsyn < dT && score > sc.theta * (1 - Math.min(1, (sc.demandRelax || 0) * (1 - cn.nsyn / dT)))) make(id, score, c, 'd');
       else if (cn.sensor && hungOn && needIn[-1 - cn.pre] > 0 && score > sc.theta * (1 - Math.min(1, sc.hungerRelax * needIn[-1 - cn.pre]))) make(id, score, c, true);
@@ -446,7 +475,7 @@ function growCell(d, opts) {
         const x = sx(n.i), y = sx(n.j);
         n.cone = { sensor: false, proj: n.o[CO.PROJ] > 0.5, xsyn: n.o[CO.XSYN] > 0.5, pre: n.id, x, y, dx: 0, dy: 0, len: 0, maxLen: Math.round(sc.axonLen), nsyn: 0, maxSyn: 1 + Math.floor(n.o[CO.BRANCH] * sc.branchMax),
                    tag: -1, g: null, crossed: false, side: Math.sign(x) || 1, rad: sc.rSyn, path: rec ? [x, y, t] : null, done: false, isTwin: !!n.isTwin };
-        cones.push(n.cone); n.topo = cellLabel(x);
+        cones.push(n.cone); n.topo = cellLabel(x, n.o[CO.RECV] > 0.5 || (Math.abs(sc.oppSurround || 0) > 1.5 && n.o[CO.PROJ] > 0.5));
         if (n.o[CO.BIF] > 0.5 && sc.bifAt > 0 && n.o[CO.BIF4] > 0.5 && guideW(n.o, 4) > 0) { n.cone.bifPending = true; n.cone.bifChem = 4; }   // splits on arrival in signal A (v10)
         else if (n.o[CO.BIF] > 0.5 && sc.bifAt > 0 && guideW(n.o, 5) > 0) n.cone.bifPending = true;   // splits on arrival (v9)
         else if (n.o[CO.BIF] > 0.5) {                            // bifurcating axon: a second branch, both run along x
@@ -825,5 +854,350 @@ function juvenilePhase(g, sc, r, spec, jrec) {   // jrec (recorder, optional): s
   return { pruned };
 }
 
+// ---- Universal Compact Local Developmental Rules v2 (sc.univGrow > 0; 0/absent = off, bit-identical) ----
+// Completely coordinate-free & body/task-agnostic: reads ONLY (nIn, nOut) and hidden budget N_hid.
+// Zero references to sensor/motor pos, mirror, midline, group, tag, or channel names.
+//   D1: Clonal cortical micro-columns (80/20 E/I Notch-Delta; Laminar Stage-1A fast sensory + Stage-1B NMDA WM + Stage-2 coincidence/contrast)
+//   D2: Coordinate-free intra-columnar E<->I & Stage-1->Stage-2 wiring + sparse cortico-cortical association + scale-invariant B0/K_in plastic D1/D2 projections
+//   D3: Pre-birth spontaneous wave homeostatic threshold calibration (isolated RNG, zero task data)
+//   D4: Structural Newman-Girvan modularity Q audit
+function growUniversal(d, opts) {
+  opts = opts || {};
+  const spec = opts.spec || currentEnv().spec, nIn = spec.inputs.length, nOut = spec.outputs.length;
+  const t0 = nowMs();
+  const sc = Object.assign(cellDefaults(), d.sc);
+  const r = mulberry32((opts.seed != null ? opts.seed : d.seed) >>> 0);
+  const ur = Object.assign({}, UNIV_RULES, d.univRules || {});
+  const N_hid = Math.max(24, Math.round(sc.univN || sc.maxCells || 128));
+  const kPerOut = 3; // smooth 3 D1 + 3 D2 microcircuit per output -> minimal LIF overshoot, linear O(N) scaling
+  const nIfaceAct = 2 * nOut * kPerOut;
+  const N_assoc = Math.max(20, N_hid - nIfaceAct);
+  const totalHid = N_assoc + nIfaceAct;
+
+  const g = createNetGenome(nIn, totalHid, nOut);
+  const N = g.N, W = g.W, P = g.P, h0 = nIn, o0 = nIn + totalHid;
+  g.pl = cleanPl(d.pl);
+  g.nCh = 1; g.ch = (d.ch && d.ch.length ? d.ch : [defaultChannel()]).map(c => Object.assign({}, CH_DEFAULTS, c));
+  g.slow = new Uint8Array(N);
+  g.pos = new Array(N);
+  g.cellType = new Uint8Array(N);
+  g.specKey = spec.key;
+
+  // Cosmetic display positions only (never read by wiring or learning rules!)
+  for (let i = 0; i < nIn; i++) {
+    g.pos[i] = spec.inputs[i].pos ? spec.inputs[i].pos.slice() : [nIn > 1 ? -0.9 + 1.8 * i / (nIn - 1) : 0, 1];
+    g.cellType[i] = spec.inputs[i].cls || 0;
+  }
+  for (let m = 0; m < nOut; m++) {
+    g.pos[o0 + m] = spec.outputs[m].pos ? spec.outputs[m].pos.slice() : [nOut > 1 ? -0.6 + 1.2 * m / (nOut - 1) : 0, -1];
+    g.cellType[o0 + m] = spec.outputs[m].cls || 8;
+  }
+
+  // Rule D1: Clonal cortical micro-columns with 80/20 E/I and 3-layer laminar differentiation
+  const nMod = clamp(Math.round(Math.sqrt(N_assoc / 3.5)), 4, 24);
+  const modOf = new Int16Array(N).fill(-1);
+  const roleOf = new Int8Array(N); // 1=Stage-1A fast, 2=Stage-1B NMDA WM, 3=Stage-2 AND/contrast, -1=local-I, 4=D1, -4=D2
+  const modE = Array.from({ length: nMod }, () => []);
+  const modI = Array.from({ length: nMod }, () => []);
+  const modS1A = Array.from({ length: nMod }, () => []);
+  const modS1B = Array.from({ length: nMod }, () => []);
+  const modS2 = Array.from({ length: nMod }, () => []);
+  const modCenter = [];
+  const cols = Math.max(2, Math.ceil(Math.sqrt(nMod * 1.4))), rows = Math.max(2, Math.ceil(nMod / cols));
+  for (let m = 0; m < nMod; m++) {
+    const c = m % cols, rw = (m / cols) | 0;
+    modCenter.push([-0.78 + 1.56 * (c + 0.5) / cols, 0.72 - 1.12 * (rw + 0.5) / rows]);
+  }
+
+  const stage1A = [], stage1B = [], stage2 = [], assocE = [];
+  for (let a = 0; a < N_assoc; a++) {
+    const id = h0 + a;
+    const m = Math.floor(a * nMod / N_assoc);
+    modOf[id] = m;
+    const mc = modCenter[m];
+    g.pos[id] = [clamp(mc[0] + (r() - 0.5) * 0.16, -0.95, 0.95), clamp(mc[1] + (r() - 0.5) * 0.16, -0.45, 0.88)];
+    // Local Notch-Delta 80/20 E/I differentiation (guarantee >= 1 local I per module)
+    const idxInMod = modE[m].length + modI[m].length;
+    const isInh = idxInMod === 0 ? false : (modI[m].length === 0 && idxInMod >= 3) ? true : (r() < 0.20);
+    if (isInh) {
+      modI[m].push(id);
+      roleOf[id] = -1;
+      g.thresh[id] = V_THRESH - 1.0 + 2.0 * r();
+      g.leak[id] = 0.92; g.slow[id] = 1;
+      g.cellType[id] = N_FIXED + 6;
+    } else {
+      const eIdx = modE[m].length;
+      modE[m].push(id);
+      assocE.push(id);
+      // Deterministic laminar cycle inside every cortical micro-column:
+      // ensures every column has Stage-1A (50% fast), Stage-1B (16.7% NMDA WM), and Stage-2 (33.3% AND/contrast)
+      const slot = eIdx % 12;
+      if (slot === 0 || slot === 2 || slot === 4 || slot === 7 || slot === 9 || slot === 11) {
+        roleOf[id] = 1; stage1A.push(id); modS1A[m].push(id);
+        g.leak[id] = 0.92; g.slow[id] = 1;
+        g.thresh[id] = V_THRESH - 1.0 + 2.0 * r();
+        g.cellType[id] = N_FIXED + 1;
+      } else if (slot === 1 || slot === 6) {
+        roleOf[id] = 2; stage1B.push(id); modS1B[m].push(id);
+        g.leak[id] = 0.95; g.slow[id] = 1;
+        g.thresh[id] = V_THRESH;
+        g.cellType[id] = N_FIXED + 3;
+      } else {
+        roleOf[id] = 3; stage2.push(id); modS2[m].push(id);
+        g.leak[id] = 0.45; g.slow[id] = 1;
+        g.thresh[id] = V_THRESH + 2.8;
+        g.cellType[id] = N_FIXED + 2;
+      }
+    }
+  }
+  // Ensure every module with >= 2 cells has at least one local inhibitory cell
+  for (let m = 0; m < nMod; m++) {
+    if (modI[m].length === 0 && modE[m].length >= 2) {
+      const id = modE[m].pop();
+      const posA = assocE.indexOf(id); if (posA >= 0) assocE.splice(posA, 1);
+      for (const arr of [stage1A, stage1B, stage2, modS1A[m], modS1B[m], modS2[m]]) {
+        const idx = arr.indexOf(id); if (idx >= 0) arr.splice(idx, 1);
+      }
+      modI[m].push(id); roleOf[id] = -1; g.leak[id] = 0.92; g.slow[id] = 1; g.thresh[id] = V_THRESH; g.cellType[id] = N_FIXED + 6;
+    }
+  }
+
+  // Action-interface E/I microcircuits (target-derived trophic recruitment per output m, zero coordinate reads)
+  const d1List = [], d2List = [], outOf = new Int16Array(N).fill(-1);
+  let curIface = h0 + N_assoc;
+  for (let m = 0; m < nOut; m++) {
+    const mx = nOut > 1 ? -0.6 + 1.2 * m / (nOut - 1) : 0;
+    for (let k = 0; k < kPerOut; k++) {
+      const id1 = curIface++, id2 = curIface++;
+      d1List.push(id1); d2List.push(id2);
+      roleOf[id1] = 4; roleOf[id2] = -4;
+      outOf[id1] = m; outOf[id2] = m;
+      g.pos[id1] = [clamp(mx - 0.06 + (r() - 0.5) * 0.06, -0.95, 0.95), -0.68 + (r() - 0.5) * 0.08];
+      g.pos[id2] = [clamp(mx + 0.06 + (r() - 0.5) * 0.06, -0.95, 0.95), -0.78 + (r() - 0.5) * 0.08];
+      g.thresh[id1] = V_THRESH - 0.8; g.thresh[id2] = V_THRESH + 0.8;
+      g.leak[id1] = 0.95; g.leak[id2] = 0.95;
+      g.cellType[id1] = N_FIXED + 4; g.cellType[id2] = N_FIXED + 5;
+      // Fixed Dale's-law scale-invariant output drive (+wOut/kPerOut for D1, -wOut/kPerOut for D2)
+      const wO = ur.wOut / kPerOut;
+      W[id1 * N + (o0 + m)] = wO;
+      W[id2 * N + (o0 + m)] = -wO;
+    }
+  }
+
+  // Completely anonymous shuffled sensor permutation (zero reliance on channel order or coordinates!)
+  const permIn = Array.from({ length: nIn }, (_, i) => i);
+  for (let i = nIn - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; const t = permIn[i]; permIn[i] = permIn[j]; permIn[j] = t; }
+  const shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+
+  // Rule D2a: Sensory -> Stage-1A (fast unimodal) & Stage-1B (dendritic NMDA persistence spectrum)
+  const s1Sens = new Int32Array(N).fill(-1);
+  const s1aShuf = shuffle(stage1A);
+  for (let q = 0; q < s1aShuf.length; q++) {
+    const id = s1aShuf[q], s = permIn[q % nIn];
+    W[s * N + id] = 18.0;
+    s1Sens[id] = s;
+    if (q < nIn) g.thresh[id] = V_THRESH;
+  }
+  const s1bShuf = shuffle(stage1B);
+  const s1bSens = new Int32Array(stage1B.length);
+  const s1bDecay = new Float32Array(stage1B.length);
+  const s1bIdMap = new Int32Array(N).fill(-1);
+  for (let i = 0; i < stage1B.length; i++) s1bIdMap[stage1B[i]] = i;
+  // First full pass (q < nIn) gets LONG persistence (tau ~ 70 ticks) so EVERY sensor has guaranteed long-delay WM at every scale!
+  // Additional copies at larger N fill out medium (~30 ticks) and short (~14 ticks) timescales.
+  for (let q = 0; q < s1bShuf.length; q++) {
+    const id = s1bShuf[q], s = permIn[q % nIn], idx = s1bIdMap[id];
+    W[s * N + id] = 17.5;
+    s1Sens[id] = s;
+    s1bSens[idx] = s;
+    const tier = Math.floor(q / Math.max(1, nIn));
+    const tau = tier === 0 ? (75.0 + 25.0 * r()) : tier === 1 ? (45.0 + 20.0 * r()) : (22.0 + 16.0 * r());
+    s1bDecay[idx] = Math.exp(-1.0 / tau);
+    g.thresh[id] = V_THRESH;
+  }
+
+  // Rule D2b: Stage-1 -> Stage-2 Cortical Conjunction (AND coincidence) & Opponent Contrast wiring
+  const isS2And = new Uint8Array(N);
+  const s2AndCells = [], s2PreA = [], s2PreB = [];
+  const stage1All = stage1A.concat(stage1B);
+  // Primary long-tau WM bank: one guaranteed long-tau Stage-1B neuron per sensor (completely anonymous order)
+  const s1bPrimary = s1bShuf.slice(0, Math.min(nIn, s1bShuf.length));
+  const s1aPrimary = s1aShuf.slice(0, Math.min(nIn, s1aShuf.length));
+  const usedPairs = new Set();
+  const mkPairKey = (a, b, wm) => {
+    const sa = s1Sens[a], sb = s1Sens[b];
+    if (wm) return (sa * 2048 + sb) * 2 + 1; // ordered (WM_sa x Fast_sb) so backwards (WM_Beacon x Fast_Cue) never blocks (WM_Cue x Fast_Beacon)!
+    const lo = sa < sb ? sa : sb, hi = sa < sb ? sb : sa;
+    return (lo * 2048 + hi) * 2;
+  };
+  let wmCursor = 0, ffCursor = 0;
+  for (let q = 0; q < stage2.length; q++) {
+    const id = stage2[q], m = modOf[id];
+    const isOpp = nIn >= 2 && (q % 5 === 4); // 80% AND coincidence, 20% opponent contrast
+    const wantWM = !isOpp && s1bPrimary.length > 0 && s1aPrimary.length > 0 && ((q % 5) === 0 || (q % 5) === 1); // 50% of AND = (WM x Fast), 50% = (Fast x Fast)
+    const localA = modS1A[m], localAll = localA.concat(modS1B[m]);
+    let preA = -1, preB = -1;
+    if (wantWM) {
+      // Round-robin over ALL unique-sensor long-tau WM cells -> guarantees balanced coverage of EVERY sensor!
+      preA = s1bPrimary[wmCursor % s1bPrimary.length];
+      const pass = Math.floor(wmCursor / s1bPrimary.length);
+      wmCursor++;
+      // Try unowned distinct-sensor Stage-1A partner (favoring intra-columnar on first try for modularity Q)
+      const tryList = [];
+      if (localA.length) tryList.push(localA[(r() * localA.length) | 0]);
+      for (let t = 0; t < 16; t++) tryList.push(s1aPrimary[(wmCursor + pass * 3 + t + ((r() * s1aPrimary.length) | 0)) % s1aPrimary.length]);
+      for (let t = 0; t < tryList.length; t++) {
+        const cand = tryList[t];
+        if (cand !== preA && (nIn < 2 || s1Sens[cand] !== s1Sens[preA]) && !usedPairs.has(mkPairKey(preA, cand, true))) {
+          preB = cand; break;
+        }
+      }
+      if (preB < 0) {
+        for (let t = 0; t < s1aPrimary.length; t++) {
+          const cand = s1aPrimary[(t + wmCursor) % s1aPrimary.length];
+          if (cand !== preA && (nIn < 2 || s1Sens[cand] !== s1Sens[preA])) { preB = cand; break; }
+        }
+      }
+    } else {
+      preA = localA.length ? localA[ffCursor % localA.length] : (localAll.length ? localAll[ffCursor % localAll.length] : stage1All[ffCursor % stage1All.length]);
+      ffCursor++;
+      const poolB = (localA.length >= 2 && r() < 0.50) ? localA : stage1A;
+      for (let tries = 0; tries < 24; tries++) {
+        const cand = poolB.length ? poolB[(r() * poolB.length) | 0] : stage1All[(r() * stage1All.length) | 0];
+        if (cand !== preA && (nIn < 2 || s1Sens[cand] !== s1Sens[preA]) && (isOpp || !usedPairs.has(mkPairKey(preA, cand, false)))) { preB = cand; break; }
+      }
+    }
+    if (preA < 0 && stage1All.length) preA = stage1All[q % stage1All.length];
+    if (preB < 0 && stage1All.length > 1) preB = stage1All[(q + 1) % stage1All.length];
+
+    if (isOpp && preA >= 0 && preB >= 0 && preA !== preB) {
+      W[preA * N + id] = 18.0;
+      W[preB * N + id] = -12.0;
+      g.leak[id] = 0.90; g.slow[id] = 1;
+      g.thresh[id] = V_THRESH - 0.5 + 1.0 * r();
+    } else if (preA >= 0 && preB >= 0 && preA !== preB) {
+      // Exact net.js +-1-substep LIF AND-gate (x = V_REST + (v-V_REST+syn)*L, L=0.45, w=21.0, thr=-52.2 -> dV_thr=12.8):
+      // Single-input max @ 0.50 rate = 21*0.45/(1-0.45^2) = 11.85 < 12.8 (0.000 false positives!); +-1 lag = 21*0.45*1.45 = 13.70 > 12.8 (crisp AND!)
+      W[preA * N + id] = 21.0;
+      W[preB * N + id] = 21.0;
+      g.leak[id] = 0.45; g.slow[id] = 1;
+      g.thresh[id] = V_THRESH + 2.8;
+      isS2And[id] = 1;
+      usedPairs.add(mkPairKey(preA, preB, wantWM));
+      s2AndCells.push(id); s2PreA.push(preA); s2PreB.push(preB);
+    } else if (preA >= 0) {
+      W[preA * N + id] = 17.5;
+      g.leak[id] = 0.92; g.slow[id] = 1;
+      g.thresh[id] = V_THRESH;
+    }
+  }
+
+  // Rule D2c: Dense intra-columnar local E<->I & gentle Stage-1 intra-module recurrence (emergent modularity + normalization)
+  for (let m = 0; m < nMod; m++) {
+    const E = modE[m], I = modI[m];
+    if (!E.length) continue;
+    if (I.length) {
+      const wEI = 16.0 / E.length, wIE = -8.5 / I.length;
+      for (let a = 0; a < E.length; a++) for (let b = 0; b < I.length; b++) {
+        W[E[a] * N + I[b]] = wEI;
+        // Stage-2 AND (coincidence-gated) & Stage-1B NMDA (plateau-capped) are exempt from tonic local-I suppression so delays & coincidences fire reliably with zero dead symbols
+        W[I[b] * N + E[a]] = (isS2And[E[a]] || roleOf[E[a]] === 2) ? 0 : wIE;
+      }
+    }
+    const s1Mod = modS1A[m].concat(modS1B[m]);
+    if (s1Mod.length >= 2) {
+      const wRec = 2.0;
+      for (let a = 0; a < s1Mod.length; a++) {
+        const b = (a + 1) % s1Mod.length;
+        if (W[s1Mod[a] * N + s1Mod[b]] === 0) W[s1Mod[a] * N + s1Mod[b]] = wRec;
+      }
+    }
+  }
+
+  // Rule D2d: Plastic scale-invariant Associative E (Stage-1A + Stage-1B + Stage-2) -> Action-Interface (D1/D2)
+  const ifaceAll = d1List.concat(d2List);
+  const kIn = Math.max(1, assocE.length);
+  const wBase = ur.B0 / kIn;
+  for (let a = 0; a < assocE.length; a++) {
+    const pre = assocE[a];
+    for (let b = 0; b < ifaceAll.length; b++) {
+      const post = ifaceAll[b];
+      const q = pre * N + post;
+      W[q] = wBase * (1 + 0.06 * (r() - 0.5));
+      P[q] = 1;
+    }
+  }
+
+  // Rule D3: Pre-birth spontaneous wave calibration (isolated RNG, zero task data; protects Stage-2 AND threshold floor!)
+  {
+    const net = new SpikingNet(g, { noNeed: true });
+    const spk = new Float32Array(N), Tcal = 60, S = params.substeps || 4;
+    for (let t = 0; t < Tcal; t++) {
+      net.ext.fill(0);
+      for (let i = 0; i < nIn; i++) if (r() < 0.14) net.ext[i] = 8.0;
+      for (let m = 0; m < nOut; m++) net.ext[o0 + m] = 3.0;
+      for (let s = 0; s < S; s++) {
+        net.step();
+        for (let i = h0; i < o0; i++) spk[i] += net.spiked[i];
+      }
+    }
+    const denom = Tcal * S;
+    for (let a = 0; a < assocE.length; a++) {
+      const id = assocE[a], rate = spk[id] / denom;
+      if (isS2And[id]) {
+        if (rate > 0.15) g.thresh[id] = clamp(g.thresh[id] + 2.0, V_THRESH + 2.5, V_THRESH + 10);
+      } else if (roleOf[id] !== 2) {
+        if (rate < 0.015) g.thresh[id] = clamp(g.thresh[id] - 2.0, V_THRESH - 5, V_THRESH + 10);
+        else if (rate > 0.18) g.thresh[id] = clamp(g.thresh[id] + 3.0 * Math.min(2, rate / 0.18 - 1), V_THRESH - 5, V_THRESH + 14);
+      }
+    }
+  }
+
+  // Rule D4: Compute exact Newman-Girvan Modularity Q on the associative hidden graph
+  let twoM = 0;
+  const degM = new Float64Array(nMod), inM = new Float64Array(nMod);
+  for (let a = h0; a < h0 + N_assoc; a++) {
+    const ma = modOf[a]; if (ma < 0) continue;
+    const row = a * N;
+    for (let b = h0; b < h0 + N_assoc; b++) {
+      if (a === b) continue;
+      const w = Math.abs(W[row + b]);
+      if (w > 0) {
+        const mb = modOf[b];
+        twoM += w;
+        degM[ma] += 0.5 * w;
+        degM[mb] += 0.5 * w;
+        if (ma === mb) inM[ma] += w;
+      }
+    }
+  }
+  let modularityQ = 0;
+  if (twoM > 1e-9) {
+    for (let m = 0; m < nMod; m++) {
+      const dm = degM[m] / twoM;
+      modularityQ += (inM[m] / twoM) - dm * dm;
+    }
+  }
+
+  g.univMeta = {
+    nMod, N_assoc, nIface: nIfaceAct, kPerOut, assocECount: assocE.length,
+    modularityQ: +modularityQ.toFixed(4), ur,
+    stage1A: Int32Array.from(stage1A),
+    stage1B: Int32Array.from(stage1B),
+    s1bSens, s1bDecay, s1Sens,
+    isS2And,
+    s2AndCells: Int32Array.from(s2AndCells),
+    s2PreA: Int32Array.from(s2PreA),
+    s2PreB: Int32Array.from(s2PreB),
+  };
+  g.devStats = {
+    cells: totalHid, neurons: totalHid, survivors: totalHid,
+    synapses: countSynapses(g), nMod, modularityQ: +modularityQ.toFixed(4),
+    nAssocE: assocE.length, nStage1A: stage1A.length, nStage1B: stage1B.length, nStage2: stage2.length,
+    nIface: nIfaceAct, ms: nowMs() - t0
+  };
+  return g;
+}
+
 Object.assign(SpikingArena, { CG, CH_NCHEM, CH_H, CH_NIN, CH_STEPS, CH_NO, CO, CHEM_NAMES, CELL_SC, Y_CENTRAL, cellDefaults, migrateCell, cloneCell, cellParamCount,
-  createRandomCellGenome, mutateCell, crossCell, growCell, phenotype, cellClass });
+  createRandomCellGenome, mutateCell, crossCell, growCell, growUniversal, phenotype, cellClass });

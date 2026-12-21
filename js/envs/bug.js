@@ -239,6 +239,11 @@ class World {
   /* ----- environment interface ----- */
   get done() { return this.t >= this.P.episodeTicks; }
   get horizon() { return this.P.episodeTicks; }
+  // Position in units of one tick of nominal travel, for estimating self-motion.
+  progressPosition() {
+    const scale = this.P.maxSpeed || 1;
+    return [this.agent.x / scale, this.agent.y / scale];
+  }
   sense(ext) {
     const P = this.P, sota = !!(this.sota || P.sotaPhysics); this.look();
     if (!sota) {

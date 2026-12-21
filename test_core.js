@@ -531,4 +531,439 @@ if (fs.existsSync(V8)) { const O = require(V8)(), N8 = load(); let n = 0;
   console.log(`R131 anSize: off bit-identical, 1x no-op, 2x noise x ${v1.anF.toFixed(3)} (score ${v0.s.toFixed(3)} -> ${v1.s.toFixed(3)}): ok`);
   const zs = run({ anSelf: 0 }), xs = run({ anSelf: 1 }); assert.ok(same(u, zs), 'anSelf 0 is bit-identical to unset'); assert.ok(!same(u, xs) && xs.s > 1 / xs.K, `anSelf 1 changes exploration, learns (score ${xs.s.toFixed(3)})`);
   console.log(`R131 anSelf: off bit-identical, on score ${xs.s.toFixed(3)}: ok`); }
+
+// ---- Merged Bob/Glia/UMSB checks from laptop-umsb-v8 ----
+// 7. Run 1-9 opt-in generalization flags (oppAct, oppD2, oppGo, grpPreNorm, uniformTile, topoProj, oppSurround, outHomeo, actNoiseS, topoShare, topoConv, wAnchor, wConsol, critShare, rpeBase, rpeNorm, rpeVFloor, glia*):
+//    all off by default, not in PL_RANGES/CELL_SC, bit-identical when off, and active when enabled.
+{ const S = require('./js/node_load.js')();
+  for (const k of ['oppAct', 'oppD2', 'oppGo', 'grpPreNorm', 'outHomeo', 'actNoiseS', 'topoShare', 'topoConv', 'wAnchor', 'wConsol', 'critShare', 'rpeBase', 'rpeNorm', 'rpeVFloor', 'glia', 'gliaDiff', 'gliaConsol', 'gliaArouse', 'gliaFlow', 'gliaShuffle', 'gliaGate', 'gliaCompile']) {
+    assert.strictEqual(S.PL_DEFAULTS[k], 0, k + ' defaults to 0');
+    assert.strictEqual(S.PL_RANGES[k], undefined, k + ' not in PL_RANGES');
+  }
+  for (const k of ['uniformTile', 'topoProj', 'oppSurround', 'oppSurroundW']) {
+    assert.strictEqual(S.CELL_SC[k], undefined, k + ' not in CELL_SC');
+  }
+  // Bit-identity check: explicit 0 vs absent on bug v3h & bandit rewardK
+  for (const [envId, envP, planId] of [['bug', { episodeTicks: 250 }, 'v3h'], ['bandit', { nTrials: 12 }, 'rewardK']]) {
+    const E = S.setEnv(envId, envP);
+    const d0 = S.PLANS[planId].make(), dZ = S.cloneCell(d0);
+    Object.assign(dZ.sc, { uniformTile: 0, topoProj: 0, oppSurround: 0, oppSurroundW: 0 });
+    Object.assign(dZ.pl, { oppAct: 0, oppD2: 0, oppGo: 0, grpPreNorm: 0, outHomeo: 0, actNoiseS: 0, topoShare: 0, topoConv: 0, wAnchor: 0, wConsol: 0, critShare: 0, rpeBase: 0, rpeNorm: 0, rpeVFloor: 0, glia: 0, gliaDiff: 0, gliaConsol: 0, gliaArouse: 0, gliaFlow: 0, gliaShuffle: 0, gliaGate: 0, gliaCompile: 0 });
+    const g0 = S.growCell(d0, { seed: 7, spec: E.spec }), gZ = S.growCell(dZ, { seed: 7, spec: E.spec });
+    assert.strictEqual(g0.N, gZ.N, envId + ' N bit-identical');
+    for (let i = 0; i < g0.W.length; i++) assert.strictEqual(g0.W[i], gZ.W[i], envId + ' W bit-identical');
+    const a0 = S.runEpisode(d0, 11, g0, E, 5000), aZ = S.runEpisode(dZ, 11, gZ, E, 5000);
+    assert.strictEqual(a0.task.score(), aZ.task.score(), envId + ' score bit-identical');
+    for (let i = 0; i < a0.net.ws.length; i++) assert.strictEqual(a0.net.ws[i], aZ.net.ws[i], envId + ' final ws bit-identical');
+    for (let i = 0; i < a0.net.v.length; i++) assert.strictEqual(a0.net.v[i], aZ.net.v[i], envId + ' final v bit-identical');
+  }
+  // Unit checks when enabled
+  const E = S.setEnv('bug', { episodeTicks: 40 });
+  const dU = S.PLANS.v3h.make(); dU.sc.uniformTile = 2;
+  const gU = S.growCell(dU, { seed: 7, spec: E.spec }); assert.strictEqual(gU.nIn, E.spec.inputs.length, 'uniformTile=2 grows');
+  // outHomeo + actNoiseS work even with plasticity=false
+  const dH = S.PLANS.v3h.make(); dH.pl.outHomeo = 0.05; dH.pl.outHomeoRate = 0.4; dH.pl.actNoise = 0.5; dH.pl.actNoiseS = 5;
+  S.params.plasticity = false;
+  const aH = S.runEpisode(dH, 7, S.growCell(dH, { seed: 7, spec: E.spec }), E, 40);
+  S.params.plasticity = true;
+  assert.ok(aH.net.outBias && aH.net.outBias.some(x => x > 0), 'outHomeo adapts outBias toward r* when frozen');
+  assert.ok(aH.net.sensPrev && aH.net.sensNovel >= 0 && aH.net.sensNovel <= 1, 'actNoiseS tracks sensNovel');
+  // rpeBase / rpeNorm / rpeVFloor
+  const dC = S.PLANS.v3h.make(); Object.assign(dC.pl, { rpe: 1, rpeMode: 0, rpeBase: 0.1, rpeNorm: 0.1, rpeVFloor: 1 });
+  const nC = new S.SpikingNet(S.growCell(dC, { seed: 7, spec: E.spec }));
+  nC.criticStep(-5, false); nC.criticStep(-5, false);
+  assert.ok(nC.crit.rBar < 0 && nC.crit.dVar !== 1 && nC.value >= 0, 'rpeBase/rpeNorm/rpeVFloor active on criticStep');
+  // topoProj & oppSurround (+/-1 and +/-2 two-pathway mode)
+  const dP1 = S.PLANS.v3h.make(); dP1.sc.topoProj = 0.4; dP1.sc.oppSurround = 1; dP1.sc.oppSurroundW = 0.5;
+  const gP1 = S.growCell(dP1, { seed: 7, spec: E.spec }); assert.ok(gP1.N > 0, 'topoProj/oppSurround=1 grows cleanly');
+  const dP2 = S.PLANS.v3h.make(); dP2.sc.oppSurround = 2; dP2.sc.oppSurroundW = 1.6;
+  const gP2 = S.growCell(dP2, { seed: 7, spec: E.spec }); assert.ok(gP2.N > 0, 'oppSurround=2 grows cleanly');
+  // topoShare transfers update to silent neighbour of same group
+  const E2 = S.setEnv('bug', {}); // inputs 0 and 3 share group 'eye-wall'
+  const gT2 = S.createNetGenome(E2.spec.inputs.length, 3, 1);
+  const N2 = gT2.N, m0 = E2.spec.inputs.length, m1 = m0 + 1, p0 = m0 + 2, o0 = m0 + 3;
+  gT2.W[0 * N2 + m0] = 20; gT2.W[3 * N2 + m1] = 20; gT2.W[m0 * N2 + p0] = 5; gT2.W[m1 * N2 + p0] = 5; gT2.W[p0 * N2 + o0] = 10;
+  gT2.P[m0 * N2 + p0] = 1; gT2.P[m1 * N2 + p0] = 1;
+  gT2.topo = new Float32Array(N2); gT2.topo[m0] = -0.9; gT2.topo[m1] = -0.675;
+  gT2.pl.lr = 0.5; gT2.pl.topoShare = 0.5;
+  const nT = new S.SpikingNet(gT2);
+  const k0 = nT.plastic.find(k => nT.pres[k] === m0 && nT.posts[k] === p0);
+  const k1 = nT.plastic.find(k => nT.pres[k] === m1 && nT.posts[k] === p0);
+  nT.elig[k0] = 1.0; nT.elig[k1] = 0;
+  nT.modulate(1, 0, 0, false);
+  assert.ok(nT.ws[k0] > 5 && nT.ws[k1] > 5, `topoShare transfers dw to silent same-group neighbour (${nT.ws[k0].toFixed(3)}, ${nT.ws[k1].toFixed(3)})`);
+  // topoConv transfers across mirror-symmetric relative offset (eye0->right wheel == eye8->left wheel, both |dx|=1.4) + wAnchor relaxes toward w0
+  const gTC = S.createNetGenome(E2.spec.inputs.length, 4, E2.spec.outputs.length);
+  const NC = gTC.N, mc0 = E2.spec.inputs.length, mc1 = mc0 + 1, pcL = mc0 + 2, pcR = mc0 + 3, oc0 = mc0 + 4;
+  gTC.W[0 * NC + mc0] = 20; gTC.W[24 * NC + mc1] = 20; // eye0_wall (-0.9) and eye8_wall (+0.9)
+  gTC.W[mc0 * NC + pcR] = 5; gTC.W[mc1 * NC + pcL] = 5; // both contralateral |dx| = 1.4!
+  gTC.W[pcL * NC + oc0] = 10; gTC.W[pcR * NC + oc0 + 1] = 10; // both 'wheel' group, Go (+10)
+  gTC.P[mc0 * NC + pcR] = 1; gTC.P[mc1 * NC + pcL] = 1;
+  gTC.topo = new Float32Array(NC); gTC.topo[mc0] = -0.9; gTC.topo[mc1] = 0.9; gTC.topo[pcL] = -0.5; gTC.topo[pcR] = 0.5;
+  gTC.pl.lr = 0.5; gTC.pl.topoConv = 0.3; gTC.pl.wAnchor = 0.1;
+  const nTC = new S.SpikingNet(gTC);
+  const kc0 = nTC.plastic.find(k => nTC.pres[k] === mc0 && nTC.posts[k] === pcR);
+  const kc1 = nTC.plastic.find(k => nTC.pres[k] === mc1 && nTC.posts[k] === pcL);
+  nTC.elig[kc0] = 1.0; nTC.elig[kc1] = 0;
+  nTC.modulate(1, 0, 0, false);
+  const wAfter = nTC.ws[kc0];
+  assert.ok(wAfter > 5 && Math.abs(nTC.ws[kc1] - wAfter) < 1e-6, `topoConv transfers identically to mirror-symmetric offset (${wAfter.toFixed(3)}, ${nTC.ws[kc1].toFixed(3)})`);
+  nTC.elig[kc0] = 0; nTC.elig[kc1] = 0; nTC.mods[0] = 0; nTC.xPre[mc0] = 1.0; nTC.xPre[mc1] = 0; nTC.modulate(0, 0, 0, false);
+  assert.ok(nTC.ws[kc0] < wAfter && nTC.ws[kc0] > 5 && nTC.ws[kc1] === wAfter, `activity-gated wAnchor pulls active synapse toward w0 while preserving quiet synapse (${wAfter.toFixed(3)} -> ${nTC.ws[kc0].toFixed(3)}, quiet ${nTC.ws[kc1].toFixed(3)})`);
+  // critShare shares critic du across same-group sensory cells + wConsol protects high-|u| synapses from wAnchor
+  gTC.pl.rpe = 1; gTC.pl.rpeLr = 0.5; gTC.pl.critShare = 1.0; gTC.pl.wConsol = 10;
+  const nWC = new S.SpikingNet(gTC);
+  const q0 = nWC.crit.S.indexOf(mc0), q1 = nWC.crit.S.indexOf(mc1);
+  nWC.crit.xPrev[q0] = 1.0; nWC.crit.xPrev[q1] = 0;
+  nWC.criticStep(-1, true);
+  assert.ok(nWC.crit.u[q0] < 0 && Math.abs(nWC.crit.u[q0] - nWC.crit.u[q1]) < 1e-6, `critShare pools critic du across same-group cells (${nWC.crit.u[q0].toFixed(3)}, ${nWC.crit.u[q1].toFixed(3)})`);
+  nWC.ws[kc0] = 10; nWC.ws[kc1] = 10; nWC.crit.u[q0] = 1.0; nWC.crit.u[q1] = 0.0;
+  nWC.xPre[mc0] = 1.0; nWC.xPre[mc1] = 1.0; nWC.mods[0] = 0;
+  nWC.modulate(0, 0, 0, false);
+  assert.ok(nWC.ws[kc0] > nWC.ws[kc1] && nWC.ws[kc1] < 10, `wConsol protects high-|u| synapse from wAnchor while neutral |u|=0 relaxes (${nWC.ws[kc0].toFixed(3)} vs ${nWC.ws[kc1].toFixed(3)})`);
+  // oppD2 strengthens inhibitory NoGo synapse on punished excess output spike and leaves singleton group untouched
+  const gD2 = S.createNetGenome(E2.spec.inputs.length, 3, E2.spec.outputs.length);
+  const ND = gD2.N, dm0 = E2.spec.inputs.length, dnL = dm0 + 1, dnR = dm0 + 2, do0 = dm0 + 3;
+  gD2.W[0 * ND + dm0] = 20; gD2.W[dm0 * ND + dnL] = 5; gD2.W[dm0 * ND + dnR] = 5;
+  gD2.W[dnL * ND + do0] = -10; gD2.W[dnR * ND + do0 + 1] = -10; // inhibitory NoGo cells on 'wheel' group
+  gD2.P[dm0 * ND + dnL] = 1; gD2.P[dm0 * ND + dnR] = 1;
+  gD2.pl.lr = 0.5; gD2.pl.oppD2 = 1.0;
+  const nD2 = new S.SpikingNet(gD2);
+  const kdL = nD2.plastic.find(k => nD2.posts[k] === dnL), kdR = nD2.plastic.find(k => nD2.posts[k] === dnR);
+  nD2.xPre[dm0] = 1.0; nD2.spiked[do0] = 1; nD2.spiked[do0 + 1] = 0; nD2.d2Step(); // left wheel fired excess (+0.5), right (-0.5)
+  nD2.modulate(0, 1, 0, true); // negative RPE (poison!) -> should STRENGTHEN dnL (brake left) and WEAKEN dnR!
+  assert.ok(nD2.ws[kdL] > 5 && nD2.ws[kdR] < 5, `oppD2 strengthens punished NoGo and weakens opponent NoGo (${nD2.ws[kdL].toFixed(3)} vs ${nD2.ws[kdR].toFixed(3)})`);
+  // oppGo weakens punished excitatory Go and strengthens opposite escape Go in the same output group
+  const gGo = S.createNetGenome(E2.spec.inputs.length, 3, E2.spec.outputs.length);
+  const NG = gGo.N, gm0 = E2.spec.inputs.length, gpL = gm0 + 1, gpR = gm0 + 2, go0 = gm0 + 3;
+  gGo.W[0 * NG + gm0] = 20; gGo.W[gm0 * NG + gpL] = 5; gGo.W[gm0 * NG + gpR] = 5;
+  gGo.W[gpL * NG + go0] = 10; gGo.W[gpR * NG + go0 + 1] = 10; // excitatory Go cells on 'wheel' group
+  gGo.P[gm0 * NG + gpL] = 1; gGo.P[gm0 * NG + gpR] = 1;
+  gGo.pl.lr = 0.5; gGo.pl.oppGo = 1.0;
+  const nGo = new S.SpikingNet(gGo);
+  const kgL = nGo.plastic.find(k => nGo.posts[k] === gpL), kgR = nGo.plastic.find(k => nGo.posts[k] === gpR);
+  nGo.xPre[gm0] = 1.0; nGo.spiked[go0] = 1; nGo.spiked[go0 + 1] = 0; nGo.d2Step(); // left wheel fired excess (+0.5), right (-0.5)
+  nGo.modulate(0, 1, 0, true); // negative RPE -> should WEAKEN gpL and STRENGTHEN escape gpR!
+  assert.ok(nGo.ws[kgL] < 5 && nGo.ws[kgR] > 5, `oppGo weakens punished Go and strengthens escape Go (${nGo.ws[kgL].toFixed(3)} vs ${nGo.ws[kgR].toFixed(3)})`);
+  // grpPreNorm keeps separate budgets per output group ('wheel' vs 'speed')
+  const gGP = S.createNetGenome(E2.spec.inputs.length, 4, E2.spec.outputs.length);
+  const NGP = gGP.N, g0 = E2.spec.inputs.length, gwL = g0 + 1, gwR = g0 + 2, gSp = g0 + 3, goP = g0 + 4;
+  gGP.W[0 * NGP + g0] = 20; gGP.W[g0 * NGP + gwL] = 1; gGP.W[g0 * NGP + gwR] = 3; gGP.W[g0 * NGP + gSp] = 10;
+  gGP.W[gwL * NGP + goP] = 10; gGP.W[gwR * NGP + goP + 1] = 10; gGP.W[gSp * NGP + goP + 2] = 10;
+  gGP.P[g0 * NGP + gwL] = 1; gGP.P[g0 * NGP + gwR] = 1; gGP.P[g0 * NGP + gSp] = 1;
+  gGP.pl.preNorm = 30; gGP.pl.grpPreNorm = 1;
+  const nGP = new S.SpikingNet(gGP);
+  nGP.normPre(g0);
+  const kL = nGP.plastic.find(k => nGP.posts[k] === gwL), kR = nGP.plastic.find(k => nGP.posts[k] === gwR), kS = nGP.plastic.find(k => nGP.posts[k] === gSp);
+  assert.ok(Math.abs((nGP.ws[kL] + nGP.ws[kR]) - 20) < 1e-4 && Math.abs(nGP.ws[kS] - 10) < 1e-4, `grpPreNorm isolates wheel (20) and speed (10) budgets (${(nGP.ws[kL]+nGP.ws[kR]).toFixed(2)}, ${nGP.ws[kS].toFixed(2)})`);
+  // Run 8 pl.glia: 2D laminar astrocyte syncytium (Fick's-law Val diffusion + conservation, gliaConsol, lateral dw wave, territorial preNorm + Physarum flow, gliaShuffle control)
+  const gGl = S.createNetGenome(2, 6, 3);
+  const NGL = gGl.N, gmL0 = 2, gmL1 = 3, gmOther = 4, gpTL = 5, gpTC = 6, gpTR = 7;
+  gGl.pos = [[0, 1], [0, 1], [-0.9, 0.40], [-0.7, 0.40], [-0.9, 0.56], [-0.52, -0.31], [0.0, -0.31], [0.52, -0.31], [-0.5, -1], [0, -1], [0.5, -1]];
+  gGl.W[gmL0 * NGL + gpTL] = 5; gGl.W[gmL0 * NGL + gpTC] = 10; gGl.W[gmL0 * NGL + gpTR] = 5;
+  gGl.W[gmL1 * NGL + gpTL] = 5; gGl.W[gmOther * NGL + gpTL] = 5;
+  gGl.P[gmL0 * NGL + gpTL] = 1; gGl.P[gmL0 * NGL + gpTC] = 1; gGl.P[gmL0 * NGL + gpTR] = 1;
+  gGl.P[gmL1 * NGL + gpTL] = 1; gGl.P[gmOther * NGL + gpTL] = 1;
+  Object.assign(gGl.pl, { lr: 0.5, rpe: 1, rpeLr: 0.5, preNorm: 30, wAnchor: 0.1, glia: 1, gliaDiff: 0.5, gliaConsol: 10, gliaArouse: 20, gliaFlow: 0.5 });
+  const nGl = new S.SpikingNet(gGl);
+  assert.ok(nGl.glia && !nGl.crit && nGl.glia.nS === 3 && nGl.glia.nT === 3, 'glia builds 3 state tiles + 3 motor territories purely from g.pos');
+  // Fick's-law Val diffusion: diffuse within same lamina (gmL0 -> gmL1) while conserving total Val and leaving other lamina (gmOther) at 0
+  const tL0 = nGl.glia.cellStateTile[gmL0], tL1 = nGl.glia.cellStateTile[gmL1], tOth = nGl.glia.cellStateTile[gmOther];
+  nGl.glia.xPrev[tL0] = 1.0; nGl.gliaCriticStep(2, true);
+  assert.ok(nGl.glia.Val[tL0] > 0 && nGl.glia.Val[tL1] > 0 && nGl.glia.Val[tOth] === 0, `glia Val diffuses laterally within lamina only (${nGl.glia.Val[tL0].toFixed(3)}, ${nGl.glia.Val[tL1].toFixed(3)}, ${nGl.glia.Val[tOth].toFixed(3)})`);
+  // Lateral plasticity wave transfers dw to same-lamina neighbor (gmL0 -> gmL1) and NOT other lamina (gmOther)
+  const kg0 = nGl.plastic.find(k => nGl.pres[k] === gmL0 && nGl.posts[k] === gpTL);
+  const kg1 = nGl.plastic.find(k => nGl.pres[k] === gmL1 && nGl.posts[k] === gpTL);
+  const kgO = nGl.plastic.find(k => nGl.pres[k] === gmOther && nGl.posts[k] === gpTL);
+  nGl.elig[kg0] = 1.0; nGl.elig[kg1] = 0; nGl.elig[kgO] = 0; nGl.mods[0] = 1.0; nGl.p.preNorm = 0; nGl.p.wAnchor = 0;
+  nGl.modulate(0, 0, 0, false);
+  assert.ok(nGl.ws[kg0] > 5 && nGl.ws[kg1] > 5 && nGl.ws[kgO] === 5, `glia lateral wave spreads dw inside lamina (${nGl.ws[kg0].toFixed(2)}, ${nGl.ws[kg1].toFixed(2)}, other=${nGl.ws[kgO].toFixed(2)})`);
+  // Territorial preNorm isolates gpTL/gpTC/gpTR (10 each) + Physarum flow shifts conserved E[T]
+  nGl.p.preNorm = 30; nGl.normPre(gmL0);
+  const kgC = nGl.plastic.find(k => nGl.pres[k] === gmL0 && nGl.posts[k] === gpTC);
+  assert.ok(Math.abs(nGl.ws[kg0] - 10) < 0.01 && Math.abs(nGl.ws[kgC] - 10) < 0.01, `glia territorial preNorm isolates motor territories (${nGl.ws[kg0].toFixed(2)}, ${nGl.ws[kgC].toFixed(2)})`);
+  nGl.glia.actT[0] = 1.0; nGl.glia.actT[1] = 0; nGl.glia.actT[2] = 0; nGl.gliaCriticStep(2, true);
+  assert.ok(nGl.glia.E[0] > 1.0 && nGl.glia.E[1] < 1.0 && Math.abs((nGl.glia.E[0] + nGl.glia.E[1] + nGl.glia.E[2]) - 3) < 1e-4, `Physarum gliaFlow shifts conserved energy toward active rewarded territory (${Array.from(nGl.glia.E).map(x=>x.toFixed(3)).join(',')})`);
+  // gliaShuffle = 1 builds identical counts/degrees on permuted graph
+  gGl.pl.gliaShuffle = 1;
+  const nSh = new S.SpikingNet(gGl);
+  assert.ok(nSh.glia.nS === nGl.glia.nS && nSh.glia.edgeA.length === nGl.glia.edgeA.length && nSh.glia.nT === nGl.glia.nT, 'gliaShuffle preserves exact tile/edge/territory counts');
+  // Run 9 pl.gliaGate (lr=0 frozen neuronal wStruct === w0) & pl.gliaCompile (slow Glia->Neuron compilation)
+  const gGG = S.createNetGenome(2, 6, 3);
+  gGG.pos = gGl.pos;
+  gGG.W[gmL0 * NGL + gpTL] = 5; gGG.W[gmL0 * NGL + gpTC] = 5; gGG.W[gmL0 * NGL + gpTR] = 5;
+  gGG.W[gmL1 * NGL + gpTL] = 5; gGG.W[gmL1 * NGL + gpTR] = 5;
+  gGG.P[gmL0 * NGL + gpTL] = 1; gGG.P[gmL0 * NGL + gpTC] = 1; gGG.P[gmL0 * NGL + gpTR] = 1;
+  gGG.P[gmL1 * NGL + gpTL] = 1; gGG.P[gmL1 * NGL + gpTR] = 1;
+  Object.assign(gGG.pl, { lr: 0, rpe: 1, rpeLr: 0.5, preNorm: 0, wAnchor: 0, glia: 2, gliaDiff: 0.6, gliaConsol: 8, gliaGate: 2.0, gliaCompile: 0 });
+  const nGG = new S.SpikingNet(gGG);
+  assert.ok(!nGG.learning && nGG.glia.gate && nGG.structDrift() === 0, 'gliaGate initializes with lr=0 (learning=false, structDrift=0)');
+  const gt0 = nGG.glia.gate, aL0 = nGG.glia.cellStateTile[gmL0];
+  const kGL = nGG.plastic.find(k => nGG.pres[k] === gmL0 && nGG.posts[k] === gpTL);
+  const kGR = nGG.plastic.find(k => nGG.pres[k] === gmL0 && nGG.posts[k] === gpTR);
+  nGG.elig[kGL] = 1.0; nGG.elig[kGR] = -1.0;
+  nGG.modulate(1, 0, 0, true); // adapts effective ws with ZERO neuronal weight change!
+  assert.ok(nGG.ws[kGL] > 5 && nGG.ws[kGR] < 5 && nGG.structDrift() === 0, `gliaGate adapts effective ws with ZERO neuronal weight change (ws=${nGG.ws[kGL].toFixed(2)}/${nGG.ws[kGR].toFixed(2)}, structDrift=${nGG.structDrift()})`);
+  // gliaCompile transfers sustained gate into wStruct while keeping w_eff continuous
+  nGG.p.gliaCompile = 0.2; nGG.glia.Val[aL0] = 1.0;
+  const wEffBefore = nGG.ws[kGL];
+  nGG.gliaGateStep(0);
+  assert.ok(nGG.structDrift() > 0 && Math.abs(nGG.ws[kGL] - wEffBefore) < 0.05, `gliaCompile migrates glial gate into wStruct continuously (structDrift=${nGG.structDrift().toFixed(3)}, wEff ${wEffBefore.toFixed(2)}->${nGG.ws[kGL].toFixed(2)})`);
+  // Run 17 pl.glia=3 (per-neuron resolution) + pl.gliaCorr > 0 (activity-correlation-gated connexin-43 gap junctions)
+  assert.strictEqual(S.PL_DEFAULTS.gliaCorr, 0, 'gliaCorr defaults to 0');
+  assert.ok(!('gliaCorr' in S.PL_RANGES), 'gliaCorr not in PL_RANGES');
+  const gGC = S.createNetGenome(2, 5, 3);
+  const NGC = gGC.N;
+  gGC.pos = [[0, 1], [0, 1], [-0.8, 0.40], [-0.6, 0.40], [-0.4, 0.40], [-0.5, -0.31], [0.5, -0.31], [-0.5, -1], [0, -1], [0.5, -1]];
+  for (const pre of [2, 3, 4]) for (const post of [5, 6]) { gGC.W[pre * NGC + post] = 5; gGC.P[pre * NGC + post] = 1; }
+  Object.assign(gGC.pl, { lr: 0.5, rpe: 1, rpeLr: 0.5, preNorm: 20, glia: 3, gliaDiff: 0.6, gliaCorr: 0.15 });
+  const nGC = new S.SpikingNet(gGC);
+  assert.ok(nGC.glia.nS === 3 && nGC.glia.corr && nGC.glia.meanGate === 0, 'glia=3 + gliaCorr initializes per-neuron domains with closed gates');
+  const trArr = nGC.fastE ? nGC.trS : nGC.trace;
+  const invTr = 1 / ((1 - (nGC.dtF ? nGC.td : S.params.traceDecay)) * (nGC.fastE ? nGC.trG : 1));
+  // Drive cells 2 & 3 synchronously (co-firing topographic pair) while cell 4 fires strictly out-of-phase (mutually exclusive!)
+  for (let t = 0; t < 80; t++) {
+    const on = (t % 2) === 0;
+    trArr[2] = (on ? 0.8 : 0.05) * invTr;
+    trArr[3] = (on ? 0.8 : 0.05) * invTr;
+    trArr[4] = (on ? 0.05 : 0.8) * invTr;
+    nGC.gliaTick();
+  }
+  const e01 = nGC.glia.corr.edgePair[0], e12 = nGC.glia.corr.edgePair[1];
+  assert.ok(nGC.glia.corr.pGate[e01] > 0.7 && nGC.glia.corr.pGate[e12] === 0, `gliaCorr opens co-firing edge (${nGC.glia.corr.pGate[e01].toFixed(2)}) and keeps anti-correlated edge closed (${nGC.glia.corr.pGate[e12].toFixed(2)})`);
+  // Run 20 pl.gliaCallosal: bilateral mirror-symmetric coupling purely from g.pos (left->left mirrors onto right->right, NOT right->left!)
+  assert.strictEqual(S.PL_DEFAULTS.gliaCallosal, 0, 'gliaCallosal defaults to 0');
+  assert.ok(!('gliaCallosal' in S.PL_RANGES), 'gliaCallosal not in PL_RANGES');
+  const gCal = S.createNetGenome(2, 4, 2);
+  const NCAL = gCal.N;
+  gCal.pos = [[0, 1], [0, 1], [-0.6, 0.40], [0.6, 0.40], [-0.52, -0.31], [0.52, -0.31], [-0.5, -1], [0.5, -1]];
+  gCal.W[2 * NCAL + 4] = 5; gCal.W[2 * NCAL + 5] = 5; gCal.W[3 * NCAL + 4] = 5; gCal.W[3 * NCAL + 5] = 5;
+  gCal.P[2 * NCAL + 4] = 1; gCal.P[2 * NCAL + 5] = 1; gCal.P[3 * NCAL + 4] = 1; gCal.P[3 * NCAL + 5] = 1;
+  Object.assign(gCal.pl, { lr: 0.5, rpe: 1, rpeLr: 0.5, preNorm: 0, glia: 3, gliaDiff: 0.6, gliaCallosal: 0.6 });
+  const nCal = new S.SpikingNet(gCal);
+  const kLL = nCal.plastic.find(k => nCal.pres[k] === 2 && nCal.posts[k] === 4);
+  const kRR = nCal.plastic.find(k => nCal.pres[k] === 3 && nCal.posts[k] === 5);
+  const kRL = nCal.plastic.find(k => nCal.pres[k] === 3 && nCal.posts[k] === 4);
+  nCal.elig[kLL] = 1.0; nCal.mods[0] = 1.0; nCal.modulate(0, 0, 0, false);
+  assert.ok(nCal.ws[kLL] > 5 && nCal.ws[kRR] > 5 && nCal.ws[kRL] === 5, `gliaCallosal mirrors left->left onto right->right only (${nCal.ws[kLL].toFixed(2)}, ${nCal.ws[kRR].toFixed(2)}, contra=${nCal.ws[kRL].toFixed(2)})`);
+  // Run 23 pl.gliaSharp: valence-sharpened lateral diffusion (wide when Val=0, sharply attenuated when |Val|>>0, conserves Val)
+  assert.strictEqual(S.PL_DEFAULTS.gliaSharp, 0, 'gliaSharp defaults to 0');
+  assert.ok(!('gliaSharp' in S.PL_RANGES), 'gliaSharp not in PL_RANGES');
+  const nSh0 = new S.SpikingNet(gCal);
+  gCal.pl.gliaSharp = 4.0;
+  const nShM = new S.SpikingNet(gCal);
+  nShM.glia.Val[nShM.glia.cellStateTile[3]] = 1.5; // mature tile 3 -> strongly sharpened!
+  nSh0.elig[kLL] = 1.0; nSh0.mods[0] = 1.0; nSh0.modulate(0, 0, 0, false);
+  nShM.elig[kLL] = 1.0; nShM.mods[0] = 1.0; nShM.modulate(0, 0, 0, false);
+  assert.ok(nShM.ws[kRR] < nSh0.ws[kRR] && nShM.ws[kRR] > 5, `gliaSharp sharpens mature tile reception (${nShM.ws[kRR].toFixed(3)} < ${nSh0.ws[kRR].toFixed(3)})`);
+  // Run 26 pl.gliaReset: surprise-triggered MMP-9 ECM remodeling (fires on Val*delta < 0 only, melts contradicted tile, leaves neutral tile untouched)
+  assert.strictEqual(S.PL_DEFAULTS.gliaReset, 0, 'gliaReset defaults to 0');
+  assert.ok(!('gliaReset' in S.PL_RANGES), 'gliaReset not in PL_RANGES');
+  const gRst = S.createNetGenome(2, 5, 2);
+  const NRST = gRst.N;
+  gRst.pos = [[0, 1], [0, 1], [-0.8, 0.40], [-0.6, 0.40], [-0.8, 0.56], [-0.5, -0.31], [0.5, -0.31], [-0.5, -1], [0.5, -1]];
+  for (const pre of [2, 3, 4]) for (const post of [5, 6]) { gRst.W[pre * NRST + post] = 5; gRst.P[pre * NRST + post] = 1; }
+  Object.assign(gRst.pl, { lr: 0.2, rpe: 1, rpeLr: 0.3, preNorm: 0, wAnchor: 0.05, glia: 3, gliaDiff: 0.5, gliaConsol: 8, gliaReset: 1.0 });
+  const nRst = new S.SpikingNet(gRst);
+  const rt0 = nRst.glia.cellStateTile[2], rt1 = nRst.glia.cellStateTile[3], rtO = nRst.glia.cellStateTile[4];
+  nRst.glia.Val[rt0] = 0.8; nRst.glia.x[rt0] = 0.6; nRst.glia.Val[rtO] = 0.0; nRst.glia.x[rtO] = 0.6;
+  nRst.gliaCriticStep(-2.0, true); // unexpected punishment on positive-Val tile rt0!
+  assert.ok(nRst.glia.mmp[rt0] > 0.2 && nRst.glia.mmp[rt1] > 0 && nRst.glia.mmp[rtO] === 0, `gliaReset activates mmp on contradicted tile & diffuses within lamina only (${nRst.glia.mmp[rt0].toFixed(2)}, ${nRst.glia.mmp[rt1].toFixed(2)}, oth=${nRst.glia.mmp[rtO].toFixed(2)})`);
+  // Run 34 pl.myelinDelay: opt-in multi-substep axonal conduction delays + oligodendrocyte coincidence-delay plasticity
+  assert.strictEqual(S.PL_DEFAULTS.myelinDelay, 0, 'myelinDelay defaults to 0');
+  assert.ok(!('myelinDelay' in S.PL_RANGES), 'myelinDelay not in PL_RANGES');
+  const gDel = S.createNetGenome(2, 1, 1), NDel = gDel.N;
+  gDel.W[0 * NDel + 2] = 11.5; gDel.W[1 * NDel + 2] = 11.5; gDel.thresh[2] = -56; gDel.slow = new Uint8Array(NDel); gDel.slow[2] = 1; gDel.leak[2] = 0.65;
+  gDel.delay = new Uint8Array(NDel * NDel); gDel.delay[0 * NDel + 2] = 5; gDel.delay[1 * NDel + 2] = 1;
+  gDel.pl.myelinDelay = 0.05;
+  const runSweep = fwd => {
+    const nD = new S.SpikingNet(gDel); let hits = 0;
+    for (let s = 0; s < 15; s++) { nD.ext.fill(0); if (fwd ? s === 0 : s === 4) nD.ext[0] = 30; if (fwd ? s === 4 : s === 0) nD.ext[1] = 30; nD.step(); hits += nD.spiked[2]; }
+    return hits;
+  };
+  assert.ok(runSweep(true) > 0 && runSweep(false) === 0, 'myelinDelay ring buffer creates directional Reichardt coincidence selectivity');
+  // Run 40 pl.devStretch: opt-in task-agnostic BFS developmental resolution stretching + radial-glia scaffolding (0 = off, bit-identical)
+  assert.strictEqual(S.PL_DEFAULTS.devStretch, 0, 'devStretch defaults to 0');
+  assert.ok(!('devStretch' in S.PL_RANGES), 'devStretch not in PL_RANGES');
+  const gDS = S.createNetGenome(2, 5, 1), NDS = gDS.N; // 0,1=in; 2,3=L1(depth1); 4=L2_unimodal(S3); 5=L2_conj(S4); 6=L3_recv; 7=out
+  gDS.pos = [[-0.5, 1], [0.5, 1], [-0.5, 0.5], [0.5, 0.5], [-0.5, 0.1], [0, -0.15], [0, -0.4], [0, -1]];
+  gDS.W[0 * NDS + 2] = 20; gDS.W[1 * NDS + 3] = 20; // in -> L1
+  gDS.W[2 * NDS + 4] = 15; // unimodal L1->L2(S3)
+  gDS.W[2 * NDS + 5] = 15; gDS.W[3 * NDS + 5] = 15; // conjunctive 2-parent L1->L2(S4)
+  for (const pr of [2, 3, 4, 5]) { gDS.W[pr * NDS + 6] = 6; gDS.P[pr * NDS + 6] = 1; }
+  gDS.W[6 * NDS + 7] = 20;
+  gDS.pl.devStretch = 10; gDS.pl.preNorm = 56;
+  const nDS = new S.SpikingNet(gDS);
+  assert.ok(nDS.dStr && nDS.dStr.s3Pre.includes(4) && nDS.dStr.s4Pre.includes(5), 'devStretch BFS discovers Stage-3 unimodal & Stage-4 conjunctive cells');
+  assert.ok(nDS.thr[4] > 1e8 && nDS.thr[5] > 1e8 && nDS.thr[2] < 0, 'devStretch silences Stage-3/4 at birth while keeping Stage-1 L1 awake');
+  for (let t = 0; t < 22; t++) nDS.modulate([0]);
+  assert.ok(nDS.dStr.s3Awake && !nDS.dStr.s4Awake && nDS.thr[4] < 0 && nDS.thr[5] > 1e8, 'devStretch wakes Stage-3 at 2*T1 while keeping Stage-4 dormant');
+  for (let t = 0; t < 15; t++) nDS.modulate([0]);
+  assert.ok(nDS.dStr.s4Awake && nDS.thr[5] < 0, 'devStretch wakes Stage-4 at 3.33*T1');
+  // Run 41 pl.gliaResetGate: multi-bite laminar MMP-9 gate (0 = off, bit-identical)
+  assert.strictEqual(S.PL_DEFAULTS.gliaResetGate, 0, 'gliaResetGate defaults to 0');
+  assert.ok(!('gliaResetGate' in S.PL_RANGES), 'gliaResetGate not in PL_RANGES');
+  const gRG = S.createNetGenome(2, 5, 2), NRG = gRG.N;
+  gRG.pos = [[0, 1], [0, 1], [-0.8, 0.40], [-0.6, 0.40], [-0.8, 0.56], [-0.5, -0.31], [0.5, -0.31], [-0.5, -1], [0.5, -1]];
+  for (const pre of [2, 3, 4]) for (const post of [5, 6]) { gRG.W[pre * NRG + post] = 5; gRG.P[pre * NRG + post] = 1; }
+  Object.assign(gRG.pl, { lr: 0.2, rpe: 1, rpeLr: 0.3, preNorm: 0, wAnchor: 0.05, glia: 3, gliaDiff: 0.5, gliaConsol: 8, gliaReset: 4.0, gliaResetGate: 0.5 });
+  const nRG = new S.SpikingNet(gRG);
+  const rg0 = nRG.glia.cellStateTile[2], rg1 = nRG.glia.cellStateTile[3], rgO = nRG.glia.cellStateTile[4];
+  nRG.glia.Val[rg0] = 0.8; nRG.glia.Val[rg1] = 0.8; nRG.glia.x[rg0] = 0.6; nRG.glia.x[rg1] = 0.6; nRG.glia.Val[rgO] = 0.0; nRG.glia.x[rgO] = 0.0;
+  nRG.gliaCriticStep(-2.0, true); // single bite must NOT open multi-bite gate yet!
+  assert.strictEqual(nRG.glia.mmpEff[rg0], 0, 'gliaResetGate stays closed on single contradiction bite');
+  for (let k = 0; k < 20; k++) { nRG.glia.x[rg0] = 0.6; nRG.glia.x[rg1] = 0.6; nRG.gliaCriticStep(-2.0, true); }
+  assert.ok(nRG.glia.mmpLam.opens >= 1 && nRG.glia.mmpEff[rg0] > 0.5 && nRG.glia.mmpEff[rgO] === 0, 'gliaResetGate opens after sustained multi-bite shocks while leaving Val=0 wall laminae locked');
+  // Run 43/49 pl.attnWta: Threat-Preserving Attention & Divisive Sensory Normalization (0 = off, bit-identical)
+  assert.strictEqual(S.PL_DEFAULTS.attnWta, 0, 'attnWta defaults to 0');
+  assert.ok(!('attnWta' in S.PL_RANGES), 'attnWta not in PL_RANGES');
+  const gAW = S.createNetGenome(2, 5, 2), NAW = gAW.N;
+  gAW.pos = [[0, 1], [0, 1], [-0.8, 0.40], [-0.4, 0.40], [-0.8, 0.56], [-0.5, -0.31], [0.5, -0.31], [-0.5, -1], [0.5, -1]];
+  for (const pre of [2, 3, 4]) for (const post of [5, 6]) { gAW.W[pre * NAW + post] = 5; gAW.P[pre * NAW + post] = 1; }
+  Object.assign(gAW.pl, { lr: 0.1, rpe: 1, glia: 3, attnWta: 1.0 });
+  const nAW = new S.SpikingNet(gAW);
+  const awWin = nAW.glia.cellStateTile[2], awLos = nAW.glia.cellStateTile[3], awWall = nAW.glia.cellStateTile[4];
+  nAW.glia.Val[awWin] = -0.6; nAW.glia.x[awWin] = 0.8; // aversive threat -> pre-attentive 1.10x pop-out!
+  nAW.glia.Val[awLos] = 0.4;  nAW.glia.x[awLos] = 0.6; // competing appetitive tile -> damped <= 0.65x under threat!
+  nAW.glia.Val[awWall] = 0.0; nAW.glia.x[awWall] = 0.5; // dorsal wall lamina (Val=0) -> strictly 1.00x!
+  nAW.attnWtaStep();
+  assert.ok(nAW.attnCell[2] > 1.08 && nAW.attnCell[3] <= 0.66 && nAW.attnCell[4] === 1.0, `attnWta preserves threat (${nAW.attnCell[2].toFixed(2)}), damps competing appetitive (${nAW.attnCell[3].toFixed(2)}), locks wall (${nAW.attnCell[4].toFixed(2)})`);
+  // Run 52 pl.achSwitch: Hasselmo Phasic ACh Sensory-vs-Memory Switch (0 = off, bit-identical)
+  assert.strictEqual(S.PL_DEFAULTS.achSwitch, 0, 'achSwitch defaults to 0');
+  assert.ok(!('achSwitch' in S.PL_RANGES), 'achSwitch not in PL_RANGES');
+  const gAC = S.createNetGenome(2, 5, 2), NAC = gAC.N;
+  gAC.pos = [[0, 1], [0, 1], [-0.5, 0.40], [-0.5, 0.10], [-0.5, 0.56], [-0.5, -0.31], [0.5, -0.31], [-0.5, -1], [0.5, -1]];
+  gAC.W[0 * NAC + 2] = 28; gAC.W[2 * NAC + 3] = 20; gAC.W[1 * NAC + 4] = 28; // 2=L1_obj, 3=L2a_mem (slow leak), 4=L1_wall
+  gAC.leak[3] = 0.995;
+  for (const pre of [2, 3, 4]) for (const post of [5, 6]) { gAC.W[pre * NAC + post] = 5; gAC.P[pre * NAC + post] = 1; }
+  Object.assign(gAC.pl, { lr: 0.1, rpe: 1, glia: 3, achSwitch: 1.0 });
+  const nAC = new S.SpikingNet(gAC);
+  nAC.glia.Val[nAC.glia.cellStateTile[2]] = 0.5; // L1_obj learned positive valence; L1_wall stays 0
+  const trAC = nAC.fastE ? nAC.trS : nAC.trace;
+  trAC[2] = 10; for (let t = 0; t < 10; t++) nAC.attnWtaStep(); // live flash ON -> high ACh!
+  const gL1Hi = nAC.attnCell[2], gMemHi = nAC.attnCell[3], gWallHi = nAC.attnCell[4];
+  trAC[2] = 0;  for (let t = 0; t < 15; t++) nAC.attnWtaStep(); // dark interval -> low ACh!
+  const gMemLo = nAC.attnCell[3];
+  assert.ok(gL1Hi > 1.08 && gMemHi < 0.55 && gMemLo > 1.25 && gWallHi === 1.0, `achSwitch gates L1 (${gL1Hi.toFixed(2)}) & memory (${gMemHi.toFixed(2)} -> ${gMemLo.toFixed(2)}) while sparing wall (${gWallHi.toFixed(2)})`);
+  // Bob pl.progLearn: general "not making progress" modulatory learning channel (0 = off, bit-identical)
+  assert.strictEqual(S.PL_DEFAULTS.progLearn, 0, 'progLearn defaults to 0');
+  for (const key of ['progLearn', 'progShuffle', 'progTau']) {
+    assert.strictEqual(S.PL_DEFAULTS[key], 0, `${key} defaults to 0`);
+    assert.ok(!(key in S.PL_RANGES), `${key} is not evolved`);
+  }
+  const gPL = S.createNetGenome(2, 2, 2), NPL = gPL.N;
+  gPL.W[0 * NPL + 2] = 28; gPL.W[1 * NPL + 3] = 28;
+  gPL.W[2 * NPL + 4] = 18; gPL.P[2 * NPL + 4] = 1; gPL.W[2 * NPL + 5] = 18; gPL.P[2 * NPL + 5] = 1;
+  Object.assign(gPL.pl, { lr: 0.04, preNorm: 36, progLearn: 0.5, progTau: 20 });
+  const nPL = new S.SpikingNet(gPL);
+  const kStay = nPL.plastic.find(k => nPL.pres[k] === 2 && nPL.posts[k] === 4);
+  const kAlt  = nPL.plastic.find(k => nPL.pres[k] === 2 && nPL.posts[k] === 5);
+  const wStay0 = nPL.ws[kStay], wAlt0 = nPL.ws[kAlt];
+  const legacy = { ...gPL, pl: { ...gPL.pl } };
+  for (const key of ['progLearn', 'progShuffle', 'progTau']) delete legacy.pl[key];
+  const off = new S.SpikingNet({ ...gPL, pl: { ...gPL.pl, progLearn: 0, progShuffle: 1 } });
+  const old = new S.SpikingNet(legacy);
+  const moving = new S.SpikingNet(gPL);
+  const shuffled = new S.SpikingNet({ ...gPL, pl: { ...gPL.pl, progShuffle: 1 } });
+  assert.ok(!off.prog && !old.prog, 'off gains do not allocate progress state');
+  const samples = [], replay = [];
+  for (let t = 0; t < 250; t++) {
+    for (const net of [nPL, off, old, moving, shuffled]) {
+      net.ext.fill(0); net.ext[0] = 20; net.ext[4] = 20;
+      for (let s = 0; s < 5; s++) net.step();
+      const position = net === moving || (net === shuffled && t < 80) ? [t, 0] : [0, 0];
+      net.modulate(0, 0, 0, false, position);
+    }
+    assert.deepStrictEqual(off.ws, old.ws, `off weights match legacy at tick ${t}`);
+    assert.deepStrictEqual(off.spk, old.spk, `off spike sequence matches legacy at tick ${t}`);
+    if (t < 125) samples.push(shuffled.prog.lastM);
+    else replay.push(shuffled.prog.lastEffM);
+  }
+  assert.strictEqual(moving.prog.lastEffM, 0, 'sustained translation leaves the channel silent');
+  assert.strictEqual(moving.prog.lastDw, 0, 'sustained translation makes no progress weight update');
+  assert.deepStrictEqual(replay.slice().sort(), samples.slice().sort(), 'shuffle preserves the source block exactly');
+  assert.notDeepStrictEqual(replay, samples, 'shuffle changes the temporal assignment');
+  assert.ok(nPL.prog.lastM > 0.2 && nPL.ws[kStay] < wStay0 - 1.0 && nPL.ws[kAlt] > wAlt0 + 1.0,
+    `progLearn redirects stuck synapse (${wStay0.toFixed(1)}->${nPL.ws[kStay].toFixed(1)}, alt ${wAlt0.toFixed(1)}->${nPL.ws[kAlt].toFixed(1)}, m=${nPL.prog.lastM.toFixed(2)})`);
+  console.log('Run 1-52 + Bob progLearn opt-in flags (off=bit-identical, active unit checks): ok'); }
+// Progress-driven local maturation integrates with the WS-9 developmental reset.
+{
+  const { probe } = require('./run/bob_maturation');
+  const result = probe(require('./js/node_load')());
+  assert.ok(result.offBitIdentical);
+  console.log('Progress maturation (off parity, transient rejection, surviving signed update): ok');
+}
+// Universal Modular Spiking Brain (sc.univGrow=1, pl.univLearn=1): opt-in default=0, bit-identical OFF, coordinate-free modularity & active unit checks
+{
+  const S = require('./js/node_load')();
+  assert.strictEqual(S.PL_DEFAULTS.univLearn, 0, 'univLearn defaults to 0');
+  assert.ok(!('univLearn' in S.PL_RANGES), 'univLearn not in PL_RANGES');
+  assert.ok(S.UNIV_RULES && Object.isFrozen(S.UNIV_RULES), 'UNIV_RULES exported and frozen');
+  // Bit-identical OFF check (standard genome with explicit univGrow=0, univLearn=0 vs omitted)
+  const envU = S.setEnv('bug', { task: 'normal', episodeTicks: 60, sotaPhysics: false });
+  const gBase = S.planFor('v3', envU).make();
+  const gOff = S.cloneCell(gBase); gOff.sc.univGrow = 0; gOff.pl.univLearn = 0;
+  const bBase = S.growCell(gBase, { seed: 42, spec: envU.spec });
+  const bOff = S.growCell(gOff, { seed: 42, spec: envU.spec });
+  assert.deepStrictEqual(bOff.W, bBase.W, 'univGrow=0 bit-identical W');
+  const nBase = new S.SpikingNet(bBase), nOff = new S.SpikingNet(bOff);
+  assert.ok(!nBase.univ && !nOff.univ, 'univLearn=0 allocates no univ state');
+  for (let t = 0; t < 20; t++) {
+    nBase.ext.fill(0); nOff.ext.fill(0);
+    nBase.ext[t % bBase.nIn] = 8; nOff.ext[t % bBase.nIn] = 8;
+    for (let s = 0; s < 4; s++) { nBase.step(); nOff.step(); }
+    nBase.modulate(t === 10 ? 1 : 0, t === 15 ? 1 : 0, 0, false);
+    nOff.modulate(t === 10 ? 1 : 0, t === 15 ? 1 : 0, 0, false);
+  }
+  assert.deepStrictEqual(nOff.ws, nBase.ws, 'univLearn=0 bit-identical ws');
+  assert.deepStrictEqual(nOff.v, nBase.v, 'univLearn=0 bit-identical v');
+  // Active coordinate-free modular growth: stripping pos/mirror/group/tag produces bit-identical W!
+  const specAnon = S.makeSpec({
+    inputs: envU.spec.inputs.map((_, i) => ({ name: 'in_' + i, group: 'x', tag: 0, pos: [0, 0] })),
+    outputs: envU.spec.outputs.map((o, m) => ({ name: 'out_' + m, group: 'y', tag: 4, pos: [0, 0], bias: o.bias })),
+  });
+  const gU = { kind: 'cell', seed: 101, sc: { univGrow: 1, univN: 128 }, pl: Object.assign(S.defaultPlasticity(), { univLearn: 1 }) };
+  const bU1 = S.growCell(gU, { seed: 101, spec: envU.spec });
+  const bU2 = S.growCell(gU, { seed: 101, spec: specAnon });
+  assert.deepStrictEqual(bU1.W, bU2.W, 'growUniversal W is 100% invariant to coordinates/mirrors/groups/tags');
+  assert.ok(bU1.univMeta.modularityQ >= 0.50, `growUniversal produces high modularity Q=${bU1.univMeta.modularityQ}`);
+  // Active learning unit check: Dale's Law preserved, 0 NaNs, 0 hard clips, critic separates rewarded vs punished cues
+  const gTiny = { kind: 'cell', seed: 7, sc: { univGrow: 1, univN: 48 }, pl: Object.assign(S.defaultPlasticity(), { univLearn: 1 }) };
+  const specTiny = S.makeSpec({
+    inputs: [{ name: 'c0', pos: [0, 0] }, { name: 'c1', pos: [0, 0] }],
+    outputs: [{ name: 'm0', pos: [0, 0], bias: 3 }, { name: 'm1', pos: [0, 0], bias: 3 }],
+  });
+  const bTiny = S.growCell(gTiny, { seed: 7, spec: specTiny });
+  const nTiny = new S.SpikingNet(bTiny);
+  for (let t = 0; t < 120; t++) {
+    const isPos = ((t / 6) | 0) % 2 === 0;
+    nTiny.ext.fill(0); nTiny.ext[isPos ? 0 : 1] = 10;
+    nTiny.ext[bTiny.nIn + bTiny.nHid] = 3; nTiny.ext[bTiny.nIn + bTiny.nHid + 1] = 3;
+    for (let s = 0; s < 4; s++) nTiny.step();
+    nTiny.modulate(isPos && t % 6 === 5 ? 1 : 0, !isPos && t % 6 === 5 ? 1 : 0, 0, t % 6 === 5);
+  }
+  assert.strictEqual(nTiny.univ.nanCount, 0, 'univLearn 0 NaNs');
+  assert.strictEqual(nTiny.univ.hardClips, 0, 'univLearn 0 hard clips');
+  for (const k of nTiny.univ.pl) assert.ok(nTiny.ws[k] > 0, 'univLearn preserves Dale sign (w > 0)');
+  // UMSB v2 unit check: Stage-1B dendritic NMDA persistence holds a brief cue across a 15-tick delay and clears on outcome
+  const nMem = new S.SpikingNet(bTiny);
+  for (let t = 0; t < 20; t++) {
+    nMem.ext.fill(0);
+    if (t < 5) nMem.ext[0] = 10;
+    nMem.ext[bTiny.nIn + bTiny.nHid] = 3; nMem.ext[bTiny.nIn + bTiny.nHid + 1] = 3;
+    for (let s = 0; s < 4; s++) nMem.step();
+    nMem.modulate(0, 0, 0, false);
+  }
+  let maxNm0 = 0, maxNm1 = 0;
+  for (let b = 0; b < nMem.univ.stage1B.length; b++) {
+    if (nMem.univ.s1bSens[b] === 0 && nMem.univ.nmda[b] > maxNm0) maxNm0 = nMem.univ.nmda[b];
+    if (nMem.univ.s1bSens[b] === 1 && nMem.univ.nmda[b] > maxNm1) maxNm1 = nMem.univ.nmda[b];
+  }
+  assert.ok(maxNm0 > 0.5 && maxNm1 < 0.05, `UMSB v2 NMDA holds cued sensor across 15-tick delay (c0=${maxNm0.toFixed(2)}, c1=${maxNm1.toFixed(2)})`);
+  nMem.modulate(1, 0, 0, true);
+  let maxAfter = 0;
+  for (let b = 0; b < nMem.univ.stage1B.length; b++) if (nMem.univ.nmda[b] > maxAfter) maxAfter = nMem.univ.nmda[b];
+  assert.ok(maxAfter < 0.15, `UMSB v3 NMDA cleanly resets on episodic outcome (after=${maxAfter.toFixed(2)})`);
+  console.log(`Universal modular rules v3 (off=bit-identical, coord-invariant W, Q=${bU1.univMeta.modularityQ}, NMDA delay+reset, active unit checks): ok`);
+}
 console.log('ALL OK');

@@ -42,7 +42,11 @@ class Agent {
     }
     for (let m = 0; m < nOut; m++) rates[m] = net.rate(o0 + m);
     const ev = this.task.act(this.out, this) || NO_EVENTS;
-    net.modulate(ev.pos || 0, ev.neg || 0, ev.pain || 0, !!ev.outcome);
+    if (net.prog && this.task.progressPosition) {
+      net.modulate(ev.pos || 0, ev.neg || 0, ev.pain || 0, !!ev.outcome, this.task.progressPosition());
+    } else {
+      net.modulate(ev.pos || 0, ev.neg || 0, ev.pain || 0, !!ev.outcome);
+    }
     return ev.reward || 0;
   }
 }

@@ -128,12 +128,18 @@ class PanZoom {
 class TissueView extends PanZoom {
   constructor(canvas, opts) {
     super(canvas); this.opts = opts || {}; this.m = null; this.f = 0; this.sel = null; this.hover = null; this.act = null;
-    this.layers = Object.assign({ chem: 1, cells: true, axons: true, cones: true, synapses: true, pruned: false, deaths: true, labels: true, sensors: true, colorBy: 'tag' }, this.opts.layers || {});
+    this.liveNet = null; this.liveWs9 = null; this.staticGlia = null; this._gliaMirrors = null;
+    this.layers = Object.assign({ chem: 1, cells: true, axons: true, cones: true, synapses: true, pruned: false, deaths: true, labels: true, sensors: true, glia: true, liveWires: true, colorBy: 'tag' }, this.opts.layers || {});
     this.chemCv = document.createElement('canvas'); this.synCv = document.createElement('canvas'); this.chemKey = '';
     this.on('hover', (x, y) => { const h = x < 0 ? null : this.pick(x, y); if ((h && h.key) !== (this.hover && this.hover.key)) { this.hover = h; this.dirty = true; } if (this.opts.onHover) this.opts.onHover(h, x, y); });
     this.on('click', (x, y) => { const h = this.pick(x, y); this.select(h); });
   }
-  setModel(m) { this.m = m; this.sel = null; this.hover = null; this.chemKey = ''; this.baseKey = null; this.f = Math.min(this.f, m.TT - 1); this.world = [0, 0, 1, 1]; this.fit(); }
+  setModel(m) {
+    this.m = m; this.sel = null; this.hover = null; this.chemKey = ''; this.baseKey = null; this.f = Math.min(this.f, m.TT - 1); this.world = [-0.22, -0.02, 1.18, 1.05];
+    this.staticGlia = (SA.GliaViewer && m && m.brain && m.brain.pl && m.brain.pl.glia > 0) ? SA.GliaViewer.buildStaticGliaPreview(m.brain) : null;
+    this._gliaMirrors = null;
+    this.fit();
+  }
   setFrame(f) { f = Math.max(0, Math.min(this.m ? this.m.TT - 1 : 0, f)); if (Math.floor(f) !== Math.floor(this.f)) this.dirty = true; this.f = f; }
   setLayer(k, v) { this.layers[k] = v; this.dirty = true; }
   select(h) { this.sel = h; this.dirty = true; if (this.opts.onSelect) this.opts.onSelect(h); }
@@ -184,7 +190,11 @@ class TissueView extends PanZoom {
     }
     c.strokeStyle = '#2a3038'; c.lineWidth = 1; c.strokeRect(X(0), Y(0), k, k);
     c.setLineDash([4, 4]); c.strokeStyle = 'rgba(255,255,255,0.12)'; c.beginPath(); c.moveTo(X(0), Y(0.5)); c.lineTo(X(1), Y(0.5)); c.stroke(); c.setLineDash([]);
+    const gl = this.liveNet && this.liveNet.glia ? this.liveNet.glia : this.staticGlia;
+    const glPl = this.liveNet ? this.liveNet.p : (m.brain && m.brain.pl ? m.brain.pl : null);
+    if (L.glia && gl && f >= T - 1) this.drawGliaUnder(c, X, Y, k, m, gl, glPl);
     const selCell = sel && sel.kind === 'cell' ? sel.id : null, dimOthers = sel != null;
+    const fadeStatic = !!(this.liveWs9 && L.liveWires);
     // 2 + 3. axons and synapses. Small brains: vector strokes (anti-aliased). Large brains (> 30k axon points, e.g. 60x60):
     //   axons are rasterized in software into ONE reusable offscreen pixel buffer together with the synapses
     //   (one putImageData + one drawImage per redraw), which is ~10x faster than stroking 100k+ segments.
@@ -226,11 +236,13 @@ class TissueView extends PanZoom {
         const u = (1 - A[s * 7 + 4]) / 2, v = (A[s * 7 + 3] + 1) / 2; if (u < U0 || u > U1 || v < V0 || v > V1) continue;
         if (gone) put(X(u), Y(v), 230, 80, 230, 160); else if (A[s * 7 + 6]) put(X(u), Y(v), 255, 214, 77, a8); else if (A[s * 7 + 5] < 0) put(X(u), Y(v), 255, 96, 96, a8); else put(X(u), Y(v), 235, 240, 245, a8); }
     }
-    if (L.axons) for (const gr of this._axonGroups.values()) if (!gr.mine) { c.strokeStyle = gr.col; c.globalAlpha = gr.alpha; c.lineWidth = gr.w; c.stroke(gr.path); }
+    if (L.axons) for (const gr of this._axonGroups.values()) if (!gr.mine) { c.strokeStyle = gr.col; c.globalAlpha = fadeStatic ? gr.alpha * 0.14 : gr.alpha; c.lineWidth = gr.w; c.stroke(gr.path); }
     c.globalAlpha = 1;
-    if (pix) { pix.x.putImageData(pix.img, 0, 0); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(pix.cv, 0, 0); c.restore(); }
+    if (pix) { pix.x.putImageData(pix.img, 0, 0); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); if (fadeStatic) c.globalAlpha = 0.15; c.drawImage(pix.cv, 0, 0); c.restore(); }
     if (L.axons) { for (const gr of this._axonGroups.values()) if (gr.mine) { c.strokeStyle = gr.col; c.globalAlpha = gr.alpha; c.lineWidth = gr.w; c.stroke(gr.path); } c.globalAlpha = 1;
       if (L.cones && f < T) for (const [u, v, col] of this._tips) { c.fillStyle = col; c.beginPath(); c.arc(X(u), Y(v), Math.max(2, Math.min(4, k / GS * 0.25)), 0, 7); c.fill(); c.strokeStyle = '#000'; c.lineWidth = 0.6; c.stroke(); } }
+    if (L.glia && gl && f >= T - 1) this.drawGliaMesh(c, X, Y, k, m, gl, glPl);
+    if (L.liveWires && this.liveNet && f >= T - 1) this.drawLiveWires(c, X, Y, k, m, gl);
     // 4. fixed sensor / output cells
     const sp = m.spec;
     if (L.sensors) {
@@ -240,13 +252,19 @@ class TissueView extends PanZoom {
     }
     // 5. cells (progenitors grey, neurons by colour mode, inhibitory ring), activity overlay, deaths
     const rr = Math.max(1.5, Math.min(0.3 * k / GS, 12)), act = this.act;
+    const stL2Dorm = !!(this.liveStretch && !this.liveStretch.l2Awake);
+    const stS4Dorm = !!(this.liveStretch && !this.liveStretch.s4Awake);
     if (L.cells) for (const cl of m.cells) { if (!isAlive(cl, f)) continue; const [x, y] = cellPos(cl, f), u = (1 - y) / 2, v = (x + 1) / 2; if (u < U0 - 0.05 || u > U1 + 0.05 || v < V0 - 0.05 || v > V1 + 0.05) continue;
       const st = cellState(cl, f), px = X(u), py = Y(v);
-      c.globalAlpha = dimOthers && cl.id !== selCell ? 0.45 : 1; c.fillStyle = this.cellColor(cl, st); c.beginPath(); c.arc(px, py, st[1] ? rr : rr * 0.7, 0, 7); c.fill();
-      if (st[2] && st[1] && rr > 2.5) { c.strokeStyle = '#ff5a5a'; c.lineWidth = 1.2; c.stroke(); }
-      if (act && cl.node >= 0 && act[cl.node] > 0.05) { c.globalAlpha = Math.min(1, act[cl.node]); c.fillStyle = '#ffffff'; c.beginPath(); c.arc(px, py, rr * 1.25, 0, 7); c.fill(); }
+      const dorm = (cl.isL2 === 'L2s') ? stS4Dorm : (stL2Dorm && !!cl.isL2);
+      c.globalAlpha = dorm ? 0.16 : (dimOthers && cl.id !== selCell ? 0.45 : 1);
+      c.fillStyle = dorm ? '#6e7b8b' : (cl.isL2 === 'L2a' ? '#38e8ff' : cl.isL2 === 'L2b' ? '#ffb84d' : cl.isL2 === 'L2s' ? '#ff66d9' : this.cellColor(cl, st));
+      c.beginPath(); c.arc(px, py, st[1] ? rr : rr * 0.7, 0, 7); c.fill();
+      if (st[2] && st[1] && rr > 2.5 && !dorm) { c.strokeStyle = '#ff5a5a'; c.lineWidth = 1.2; c.stroke(); }
+      if (!dorm && act && cl.node >= 0 && act[cl.node] > 0.05) { c.globalAlpha = Math.min(1, act[cl.node]); c.fillStyle = '#ffffff'; c.beginPath(); c.arc(px, py, rr * 1.25, 0, 7); c.fill(); }
     }
     c.globalAlpha = 1;
+    if (L.glia && gl && this.liveNet && f >= T - 1) this.drawGliaCalcium(c, X, Y, k, gl);
     if (L.deaths) { c.lineWidth = 1.3; for (const cl of m.cells) { if (cl.died < 0 || cl.died > f) continue; const [x, y] = cellPos(cl, cl.died), u = (1 - y) / 2, v = (x + 1) / 2, s = Math.max(2, rr * 0.8);
       c.strokeStyle = cl.cause === 'apoptosis' ? 'rgba(255,90,90,0.55)' : 'rgba(255,160,60,0.9)'; c.beginPath(); c.moveTo(X(u) - s, Y(v) - s); c.lineTo(X(u) + s, Y(v) + s); c.moveTo(X(u) + s, Y(v) - s); c.lineTo(X(u) - s, Y(v) + s); c.stroke(); } }
     // 6. selection: its synapses formed so far (outgoing orange, incoming cyan), lineage
@@ -267,11 +285,20 @@ class TissueView extends PanZoom {
       c.font = '11px system-ui'; c.fillStyle = '#c9d1d9'; c.textAlign = 'right';
       const groups = (list, posOf) => { const gm = new Map(); list.forEach((ch, i) => { const p = posOf(ch); const gr = gm.get(ch.group) || gm.set(ch.group, { n: 0, u: 0, v0: 1, v1: 0, names: [] }).get(ch.group); gr.n++; gr.u += p[0]; gr.v0 = Math.min(gr.v0, p[1]); gr.v1 = Math.max(gr.v1, p[1]); gr.names.push([ch.name, p]); }); return gm; };
       const ig = groups(sp.inputs, ch => [(1 - ch.at[1]) / 2, (ch.at[0] + 1) / 2]), og = groups(sp.outputs, o => [(1 - o.pos[1]) / 2, (o.pos[0] + 1) / 2]);
-      const each = (gm, right) => { for (const [name, gr] of gm) { const u = gr.u / gr.n;
-        if (gr.n <= 24 && (gr.v1 - gr.v0) * k / gr.n > 11) { const at = new Map();   // channels at the same place share one label
-          for (const [nm, p] of gr.names) { const key = Math.round(X(p[0]) / 12) + ':' + Math.round(Y(p[1]) / 12); const a = at.get(key) || at.set(key, { p, n: [] }).get(key); a.n.push(nm.replace(/^(in_|out_)/, '')); }
-          for (const { p, n } of at.values()) { c.fillStyle = right ? '#ffd88a' : '#a9c8ff'; c.fillText(n.length > 3 ? n[0] + ' +' + (n.length - 1) : n.join('/'), right ? X(p[0]) + 22 : X(p[0]) - 10, Y(p[1]) + 4); } }
-        else { c.fillStyle = right ? '#ffd88a' : '#a9c8ff'; c.fillText(name + ' ×' + gr.n, right ? X(u) + 22 : X(u) - 10, Y((gr.v0 + gr.v1) / 2) + 4); } } };
+      const each = (gm, right) => {
+        const at = new Map();
+        for (const [name, gr] of gm) { const u = gr.u / gr.n;
+          if (gr.n <= 24 && (gr.v1 - gr.v0) * k / gr.n > 11) {
+            for (const [nm, p] of gr.names) { const key = Math.round(X(p[0]) / 12) + ':' + Math.round(Y(p[1]) / 12); const a = at.get(key) || at.set(key, { p, n: [] }).get(key); a.n.push(nm.replace(/^(in_|out_)/, '')); }
+          } else { const p = [u, (gr.v0 + gr.v1) / 2], key = Math.round(X(p[0]) / 12) + ':' + Math.round(Y(p[1]) / 12); const a = at.get(key) || at.set(key, { p, n: [] }).get(key); a.n.push(name + ' ×' + gr.n); } }
+        for (const { p, n } of at.values()) {
+          let lbl;
+          const mEye = n.length === 3 && /^eye(\d+)_/.exec(n[0]);
+          if (mEye && n.every(s => s.startsWith('eye' + mEye[1] + '_'))) lbl = `eye${mEye[1]} (w/f/p)`;
+          else lbl = n.length > 3 ? n[0] + ' +' + (n.length - 1) : n.join('/');
+          c.fillStyle = right ? '#ffd88a' : '#a9c8ff'; c.fillText(lbl, right ? X(p[0]) + 22 : X(p[0]) - 10, Y(p[1]) + 4);
+        }
+      };
       c.textAlign = 'right'; each(ig, false); c.textAlign = 'left'; each(og, true);
       c.textAlign = 'left'; c.fillStyle = '#8a919c'; c.fillText('front: sensors', X(0), Y(1) + 15); c.textAlign = 'right'; c.fillText('back: outputs', X(1), Y(1) + 15); c.textAlign = 'left';
     }
@@ -288,6 +315,231 @@ class TissueView extends PanZoom {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.hover && (!sel || this.hover.key !== sel.key)) { const h = this.hover, p = h.kind === 'cell' ? (() => { const cl = m.cells[h.id]; const [x, y] = cellPos(cl, isAlive(cl, f) ? f : cl.died); return [(1 - y) / 2, (x + 1) / 2]; })() : h.kind === 'in' ? this.prePos(-1 - h.i, f) : this.postPos(-1 - h.i, f);
       c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 1.5; c.beginPath(); c.arc(X(p[0]), Y(p[1]), rr + 3, 0, 7); c.stroke(); }
+  }
+  getGliaMirrors(gl) {
+    if (this._gliaMirrors && this._gliaMirrors.nS === gl.nS) return this._gliaMirrors.pairs;
+    const pairs = [], nS = gl.nS, sX = gl.sX, sLam = gl.sLam;
+    for (let a = 0; a < nS; a++) {
+      if (sX[a] >= -0.08) continue;
+      let best = -1, bestD = 0.22;
+      for (let b = 0; b < nS; b++) {
+        if (sLam[b] !== sLam[a]) continue;
+        const d = Math.abs(sX[b] + sX[a]);
+        if (d < bestD) { bestD = d; best = b; }
+      }
+      if (best >= 0) pairs.push([a, best]);
+    }
+    this._gliaMirrors = { nS, pairs };
+    return pairs;
+  }
+  drawHex(c, px, py, r) {
+    c.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const ang = i * Math.PI / 3 + Math.PI / 6;
+      const hx = px + Math.cos(ang) * r, hy = py + Math.sin(ang) * r;
+      if (i === 0) c.moveTo(hx, hy); else c.lineTo(hx, hy);
+    }
+    c.closePath();
+  }
+  drawGliaUnder(c, X, Y, k, m, gl, pl) {
+    const nS = gl.nS, sX = gl.sX, sY = gl.sY, Val = gl.Val, mmp = gl.mmpEff || gl.mmp;
+    const tileR = Math.max(6, Math.min(22, k / m.GS * 1.15));
+    const stS = this.liveStretch, l2Dorm = !!(stS && !stS.l2Awake), s4Dorm = !!(stS && !stS.s4Awake);
+    const l2Set = stS ? stS.l2Set : null, s4Set = stS ? stS.s4Set : null;
+    const isDormTile = a => {
+      if (!gl.sCells[a].length) return false;
+      const cid = gl.sCells[a][0];
+      return (l2Dorm && l2Set && l2Set[cid]) || (s4Dorm && s4Set && s4Set[cid]);
+    };
+    c.save();
+    // Stage 1 embryonic coarse 3-zone visual envelopes (Left / Center / Right) while muffled
+    if (stS && stS.coarsePool > 0.08) {
+      const a = 0.26 * stS.coarsePool;
+      c.setLineDash([5, 4]); c.strokeStyle = `rgba(56,232,255,${a.toFixed(3)})`; c.fillStyle = `rgba(56,232,255,${(0.05 * stS.coarsePool).toFixed(3)})`; c.lineWidth = 1.4;
+      for (const [v0, v1] of [[0.03, 0.34], [0.35, 0.65], [0.66, 0.97]]) {
+        c.fillRect(X(0.16), Y(v0), X(0.35) - X(0.16), Y(v1) - Y(v0));
+        c.strokeRect(X(0.16), Y(v0), X(0.35) - X(0.16), Y(v1) - Y(v0));
+      }
+      c.setLineDash([]);
+    }
+    // 1. 2D Laminar Astrocyte Territories (hexagonal domains shaded by Valence pheromone Val[a] & MMP-9 surprise)
+    for (let a = 0; a < nS; a++) {
+      if (isDormTile(a)) continue;
+      const px = X((1 - sY[a]) / 2), py = Y((sX[a] + 1) / 2);
+      const val = Val[a], mag = Math.tanh(1.6 * Math.abs(val));
+      if (mag > 0.03) {
+        const rad = tileR * (1.25 + 0.9 * mag);
+        const grad = c.createRadialGradient(px, py, 1, px, py, rad);
+        if (val > 0) {
+          grad.addColorStop(0, `rgba(46,232,126,${(0.50 * mag).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(46,232,126,0)');
+        } else {
+          grad.addColorStop(0, `rgba(255,74,94,${(0.52 * mag).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(255,74,94,0)');
+        }
+        c.fillStyle = grad; c.beginPath(); c.arc(px, py, rad, 0, 7); c.fill();
+      }
+      this.drawHex(c, px, py, tileR);
+      if (mag > 0.04) {
+        c.fillStyle = val > 0 ? `rgba(46,232,126,${(0.14 + 0.24 * mag).toFixed(3)})` : `rgba(255,74,94,${(0.14 + 0.24 * mag).toFixed(3)})`;
+        c.strokeStyle = val > 0 ? `rgba(72,245,150,${(0.35 + 0.55 * mag).toFixed(3)})` : `rgba(255,102,118,${(0.35 + 0.55 * mag).toFixed(3)})`;
+        c.lineWidth = 1 + 1.1 * mag;
+      } else {
+        c.fillStyle = 'rgba(56,216,236,0.05)';
+        c.strokeStyle = 'rgba(56,216,236,0.22)';
+        c.lineWidth = 0.85;
+      }
+      c.fill(); c.stroke();
+      // MMP-9 surprise remodeling halo (amber/gold)
+      if (mmp && mmp[a] > 0.06) {
+        const mv = Math.min(1, mmp[a]), active = mv > 0.35;
+        c.strokeStyle = active ? `rgba(255,196,36,${(0.55 + 0.45 * mv).toFixed(3)})` : `rgba(255,176,56,${(0.35 * mv / 0.35).toFixed(3)})`;
+        c.lineWidth = active ? 2.4 : 1.2;
+        c.beginPath(); c.arc(px, py, tileR * (1.15 + 0.35 * mv), 0, 7); c.stroke();
+        if (active) {
+          c.fillStyle = `rgba(255,196,36,${(0.22 * (mv - 0.35) / 0.65).toFixed(3)})`;
+          c.beginPath(); c.arc(px, py, tileR * 1.3, 0, 7); c.fill();
+        }
+      }
+    }
+    // 2. Postsynaptic Physarum metabolic energy territories E[T]
+    if (gl.nT > 0 && gl.tCells && m.brain && m.brain.pos) {
+      const pos = m.brain.pos;
+      for (let t = 0; t < gl.nT; t++) {
+        const cs = gl.tCells[t]; if (!cs || !cs.length) continue;
+        const eVal = gl.E[t] || 1;
+        for (let i = 0; i < cs.length; i++) {
+          const p = pos[cs[i]]; if (!p) continue;
+          const px = X((1 - p[1]) / 2), py = Y((p[0] + 1) / 2);
+          const rE = tileR * (0.65 + 0.55 * eVal);
+          c.fillStyle = eVal >= 1 ? `rgba(255,204,77,${(0.08 + 0.18 * (eVal - 1)).toFixed(3)})` : `rgba(145,120,255,${(0.08 + 0.14 * (1 - eVal)).toFixed(3)})`;
+          c.strokeStyle = eVal >= 1 ? 'rgba(255,204,77,0.34)' : 'rgba(155,135,255,0.28)';
+          c.lineWidth = 0.9;
+          c.beginPath(); c.arc(px, py, rE, 0, 7); c.fill(); c.stroke();
+        }
+      }
+    }
+    c.restore();
+  }
+  drawGliaMesh(c, X, Y, k, m, gl, pl) {
+    const sX = gl.sX, sY = gl.sY, Val = gl.Val, eA = gl.edgeA, eB = gl.edgeB;
+    const cEp = gl.corr ? gl.corr.edgePair : null, cPg = gl.corr ? gl.corr.pGate : null;
+    const stS = this.liveStretch, l2Dorm = !!(stS && !stS.l2Awake), s4Dorm = !!(stS && !stS.s4Awake);
+    const l2Set = stS ? stS.l2Set : null, s4Set = stS ? stS.s4Set : null;
+    const isDormTile = a => {
+      if (!gl.sCells[a].length) return false;
+      const cid = gl.sCells[a][0];
+      return (l2Dorm && l2Set && l2Set[cid]) || (s4Dorm && s4Set && s4Set[cid]);
+    };
+    c.save();
+    // 1. Lateral Connexin-43 Gap Junctions along each lamina
+    for (let i = 0; i < eA.length; i++) {
+      const a = eA[i], b = eB[i];
+      if (isDormTile(a) || isDormTile(b)) continue;
+      const x1 = X((1 - sY[a]) / 2), y1 = Y((sX[a] + 1) / 2), x2 = X((1 - sY[b]) / 2), y2 = Y((sX[b] + 1) / 2);
+      const gate = cEp ? (cEp[i] >= 0 ? cPg[cEp[i]] : 0) : 1;
+      const flux = Math.min(1, Math.abs(Val[b] - Val[a]) * 2.5);
+      if (cEp && gate < 0.05) {
+        c.setLineDash([2, 3]); c.strokeStyle = 'rgba(130,150,175,0.22)'; c.lineWidth = 0.8;
+      } else {
+        c.setLineDash([]);
+        const alpha = cEp ? (0.20 + 0.72 * gate) : (0.26 + 0.62 * flux);
+        c.strokeStyle = `rgba(56,232,255,${alpha.toFixed(3)})`;
+        c.lineWidth = cEp ? (1.0 + 2.1 * gate) : (1.1 + 1.8 * flux);
+      }
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    }
+    c.setLineDash([]);
+    // 2. Bilateral Callosal Mirror Bridges across the horizontal midline (x <-> -x)
+    if (pl && pl.gliaCallosal > 0) {
+      const pairs = this.getGliaMirrors(gl), Ca = gl.Ca, gMean = gl.corr ? gl.meanGate : 1;
+      for (let i = 0; i < pairs.length; i++) {
+        const [a, b] = pairs[i];
+        const x1 = X((1 - sY[a]) / 2), y1 = Y((sX[a] + 1) / 2), x2 = X((1 - sY[b]) / 2), y2 = Y((sX[b] + 1) / 2);
+        const act = Math.min(1, (Ca[a] + Ca[b]) * 1.4 + (Math.abs(Val[a]) + Math.abs(Val[b])) * 0.7);
+        const alpha = (0.06 + 0.34 * act) * (0.35 + 0.65 * gMean);
+        if (alpha < 0.03) continue;
+        const bend = Math.min(28, Math.abs(y2 - y1) * 0.16);
+        c.strokeStyle = `rgba(198,132,255,${alpha.toFixed(3)})`;
+        c.lineWidth = 0.7 + 1.3 * act;
+        c.beginPath(); c.moveTo(x1, y1); c.quadraticCurveTo((x1 + x2) / 2 + bend, (y1 + y2) / 2, x2, y2); c.stroke();
+      }
+    }
+    c.restore();
+  }
+  drawLiveWires(c, X, Y, k, m, gl) {
+    const net = this.liveNet, pos = net && net.g && net.g.pos;
+    if (!net || !pos) return;
+    const pl = net.plastic, ws = net.ws, pres = net.pres, posts = net.posts, wMax = SA.params.wMax || 30;
+    const ws9 = this.liveWs9;
+    c.save();
+    if (ws9) {
+      // 1. 2-Trail Stigmergic Pheromone Corridors (visible even BEFORE wires sprout!)
+      const nS = ws9.nS, nZ = ws9.nZ, corr = ws9.corr, tX = ws9.tX, tY = ws9.tY, zX = ws9.zX, zY = ws9.zY;
+      for (let a = 0; a < nS; a++) {
+        const x1 = X((1 - tY[a]) / 2), y1 = Y((tX[a] + 1) / 2), base = a * nZ;
+        for (let z = 0; z < nZ; z++) {
+          const cv = corr[base + z];
+          if (cv < 0.08) continue;
+          const x2 = X((1 - zY[z]) / 2), y2 = Y((zX[z] + 1) / 2);
+          const s = Math.min(1, cv / 1.8);
+          c.strokeStyle = `rgba(64,224,208,${(0.06 + 0.22 * s).toFixed(3)})`;
+          c.lineWidth = 1.2 + 3.0 * s;
+          c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+        }
+      }
+      // 2. Actually Sprouted Live Plastic Wires (0 -> ~23% sparse connectome + white-gold myelin sheath!)
+      for (let q = 0; q < pl.length; q++) {
+        if (!ws9.mask[q]) continue;
+        const idx = pl[q], w = ws[idx]; if (w <= 0.02) continue;
+        const p1 = pos[pres[idx]], p2 = pos[posts[idx]]; if (!p1 || !p2) continue;
+        const x1 = X((1 - p1[1]) / 2), y1 = Y((p1[0] + 1) / 2), x2 = X((1 - p2[1]) / 2), y2 = Y((p2[0] + 1) / 2);
+        const s = Math.min(1, w / (wMax * 0.45));
+        const tid = gl ? gl.cellStateTile[pres[idx]] : -1;
+        const val = tid >= 0 ? gl.Val[tid] : 0;
+        const my = ws9.my ? ws9.my[q] : 0;
+        if (val > 0.05) c.strokeStyle = `rgba(68,242,140,${(0.28 + 0.68 * s).toFixed(3)})`;
+        else if (val < -0.05) c.strokeStyle = `rgba(255,108,118,${(0.28 + 0.68 * s).toFixed(3)})`;
+        else c.strokeStyle = `rgba(255,216,84,${(0.25 + 0.65 * s).toFixed(3)})`;
+        c.lineWidth = 0.8 + 2.5 * s;
+        c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+        if (my > 0.12) {
+          c.strokeStyle = `rgba(255,250,210,${Math.min(0.85, my * 0.95).toFixed(3)})`;
+          c.lineWidth = 0.7 + 1.1 * my;
+          c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+        }
+      }
+    } else {
+      // Prewired Glia live run: highlight learned plastic pathways that have strengthened above baseline
+      for (let q = 0; q < pl.length; q++) {
+        const idx = pl[q], w = ws[idx]; if (w <= 1.2) continue;
+        const p1 = pos[pres[idx]], p2 = pos[posts[idx]]; if (!p1 || !p2) continue;
+        const s = Math.min(1, (w - 1.2) / (wMax * 0.45));
+        if (s < 0.06) continue;
+        const x1 = X((1 - p1[1]) / 2), y1 = Y((p1[0] + 1) / 2), x2 = X((1 - p2[1]) / 2), y2 = Y((p2[0] + 1) / 2);
+        const tid = gl ? gl.cellStateTile[pres[idx]] : -1;
+        const val = tid >= 0 ? gl.Val[tid] : 0;
+        if (val > 0.05) c.strokeStyle = `rgba(68,242,140,${(0.10 + 0.55 * s).toFixed(3)})`;
+        else if (val < -0.05) c.strokeStyle = `rgba(255,104,116,${(0.10 + 0.55 * s).toFixed(3)})`;
+        else c.strokeStyle = `rgba(255,214,77,${(0.08 + 0.40 * s).toFixed(3)})`;
+        c.lineWidth = 0.7 + 2.0 * s;
+        c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+      }
+    }
+    c.restore();
+  }
+  drawGliaCalcium(c, X, Y, k, gl) {
+    const nS = gl.nS, sX = gl.sX, sY = gl.sY, Ca = gl.Ca;
+    const rr = Math.max(3, Math.min(14, k / this.m.GS * 0.55));
+    c.save();
+    for (let a = 0; a < nS; a++) {
+      const ca = Ca[a]; if (ca < 0.03) continue;
+      const px = X((1 - sY[a]) / 2), py = Y((sX[a] + 1) / 2), s = Math.min(1, ca * 2.2);
+      c.strokeStyle = `rgba(185,255,248,${(0.35 + 0.60 * s).toFixed(3)})`;
+      c.lineWidth = 1.2 + 1.0 * s;
+      c.beginPath(); c.arc(px, py, rr * (0.9 + 0.6 * s), 0, 7); c.stroke();
+    }
+    c.restore();
   }
 }
 
@@ -369,7 +621,7 @@ function partnerList(m, list, isIn, max) {
   return items.map(([node, w]) => { const nm = nodeName(m, node); return `<a href="#" data-node="${node}" class="ins-link">${esc(nm)}</a> <span style="color:${w < 0 ? '#ff7a7a' : '#8fd18f'}">${w.toFixed(1)}</span>`; }).join(' · ') + (list.size > max ? ` · … ${list.size - max} more` : '');
 }
 function nodeName(m, i) { if (i < m.nIn) return 'sensor ' + m.spec.inputs[i].name; if (i >= m.nIn + m.nHid) return 'output ' + m.spec.outputs[i - m.nIn - m.nHid].name; const c = m.cells[m.L.nodeCell[i]]; return '#' + c.id + (c.pop != null ? ' (' + m.pops[c.pop].short + ')' : ''); }
-function inspectHTML(m, h, f) {
+function inspectHTML(m, h, f, liveNet, liveWs9) {
   if (!h) return '<span class="dim">Click a cell, sensor or output (tissue view) or a population (wiring view).</span>';
   const g = m.brain, N = m.N, W = g.W, CO = SA.CO;
   const partners = node => { const ins = new Map(), outs = new Map(); for (let a = 0; a < N; a++) { const w = W[a * N + node]; if (w) ins.set(a, w); } for (let b = 0; b < N; b++) { const w = W[node * N + b]; if (w) outs.set(b, w); } return { ins, outs }; };
@@ -383,6 +635,29 @@ function inspectHTML(m, h, f) {
   const c = m.cells[h.id], st = cellState(c, Math.min(f, c.to - 1)), node = c.node, so = m.synOut.get(c.id) || [], si = m.synIn.get(c.id) || [];
   const S = m.syn, gone = l => l.filter(s => S.end[s] >= 0).length;
   let html = `<h3>Cell #${c.id} ${st[1] || c.neuronAt >= 0 ? 'neuron' : 'progenitor'}${c.died >= 0 ? ' <span style="color:#ff8a5a">(died)</span>' : ''}</h3>`;
+  if (node >= 0 && liveNet && liveNet.glia) {
+    const gl = liveNet.glia, tid = gl.cellStateTile[node], ptid = gl.postTerr[node];
+    if (tid >= 0) {
+      const val = gl.Val[tid], ca = gl.Ca[tid], mv = gl.mmp ? gl.mmp[tid] : 0;
+      const vCol = val > 0.03 ? '#46eb84' : val < -0.03 ? '#ff5c6e' : '#9aa4b2';
+      let gSum = 0, gCnt = 0;
+      if (gl.corr) {
+        const ep = gl.corr.edgePair, pg = gl.corr.pGate;
+        for (let i = 0; i < gl.edgeA.length; i++) if (gl.edgeA[i] === tid || gl.edgeB[i] === tid) { if (ep[i] >= 0) { gSum += pg[ep[i]]; gCnt++; } }
+      }
+      const lid = liveWs9 && liveWs9.cellLam ? liveWs9.cellLam[node] : -1;
+      html += `<div class="kv" style="background:#151b23;border:1px solid #2b3a4a;border-radius:5px;padding:5px 7px">` +
+        `<b style="color:#38e8ff">Astrocyte tile #${tid}</b> (lamina ${gl.sLam[tid]})<br>` +
+        `Valence <b style="color:${vCol}">${val >= 0 ? '+' : ''}${val.toFixed(3)}</b> · Ca <b>${ca.toFixed(3)}</b>` +
+        (mv > 0.005 ? ` · <span style="color:#ffc424">MMP-9 <b>${mv.toFixed(2)}</b></span>` : '') +
+        (gCnt > 0 ? `<br>Connexin-43 pGate <b>${(gSum / gCnt).toFixed(2)}</b> (${gCnt} nbrs)` : '') +
+        (lid >= 0 ? `<br>WS-9 lamina maturation <b>${(100 * liveWs9.lamMat[lid]).toFixed(0)}%</b>` : '') +
+        `</div>`;
+    } else if (ptid >= 0) {
+      html += `<div class="kv" style="background:#1c1926;border:1px solid #3c3454;border-radius:5px;padding:5px 7px">` +
+        `<b style="color:#ffcc4d">Motor territory #${ptid}</b> · Physarum energy <b>E = ${gl.E[ptid].toFixed(2)}</b> · act ${gl.actT[ptid].toFixed(3)}</div>`;
+    }
+  }
   html += `<div class="kv">address tag <b style="color:${TAG_COLORS[c.cls]}">${esc(m.tagName(c.cls))}</b>` + (c.pop != null ? ` · population <b style="color:${m.pops[c.pop].color}">${esc(m.pops[c.pop].short)}</b> ${esc(m.pops[c.pop].name)}` : '') + `<br>` +
     `fate: ${c.traits.length ? c.traits.map(t => TRAITS.find(x => x[0] === t)[1]).join(', ') : 'plain excitatory'}${c.topo != null ? ` · column label ${(+c.topo).toFixed(2)}` : ''}</div>`;
   html += `<div class="kv">born step ${c.born < 0 ? '0 (seed cell)' : c.born + 1}` + (c.neuronAt >= 0 ? ` · neuron from step ${c.neuronAt + 1}` : '') + (c.died >= 0 ? ` · <span style="color:#ff8a5a">died at ${c.died < m.T ? 'step ' + (c.died + 1) : 'stage ' + esc(m.stageAt(c.died))} (${esc(c.cause)})</span>` : '') +
