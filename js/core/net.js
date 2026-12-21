@@ -3073,7 +3073,7 @@ class SpikingNet {
       xi: new Float32Array(Math.max(1, nOut)),
       rng: mulberry32(hSeed),
       Vprev: 0, dFast: 0.1, dSlow: 0.1, rMag: 1.0, rSeen: 0, rFreq: 0.01, arousal: 1, noiseArouse: 1,
-      lastRewTick: -100, s1aPrev: 0, phasicRefract: 0, hadAct: 0, vPeak: 0,
+      lastRewTick: -100, s1aPrev: 0, phasicRefract: 0, hadAct: 0, vPeak: 0, zoneRewFrac: 0, rewRun: 0,
       hardClips: 0, nanCount: 0, updates: 0,
       dE1: 0.55, dE2: Math.exp(-1 / 24), rhoXi: Math.exp(-1 / 7),
     };
@@ -3299,23 +3299,36 @@ class SpikingNet {
     if (V > 5) V = 5; else if (V < -5) V = -5;
     const rawPrimary = food - poison;
     const hasRewNow = (food !== 0 || poison !== 0);
-    // Local cortical Stage-1A population activity (for sensory-offset omitted-reward pause — zero simulator outcome flag!)
+    // 100% local, scale- & magnitude-invariant distinction between discrete 1-tick consummatory impulses (rewRun < 3 -> zoneRewFrac < 0.20)
+    // and sustained multi-tick continuous valence fields like thermotaxis / oasis grazing / moving orb zones (rewRun >= 3 -> zoneRewFrac -> 1.0).
+    // Zero simulator outcome flag!
+    const dtRew = this.tickNo - U.lastRewTick;
+    if (hasRewNow) {
+      U.rewRun = (dtRew === 1) ? Math.min(255, U.rewRun + 1) : 1;
+      if (U.rewRun >= 3) U.zoneRewFrac += 0.35 * (1.0 - U.zoneRewFrac);
+      else U.zoneRewFrac *= 0.995;
+      U.lastRewTick = this.tickNo;
+    }
+    const isDiscreteRew = U.rFreq < 0.25 && U.zoneRewFrac < 0.20;
+
+    let meanExtOut = 0;
+    for (let m = 0; m < nOut; m++) meanExtOut += extOut[m];
+    if (nOut > 0) meanExtOut /= nOut;
+    const isPhasicBody = meanExtOut >= 0 && meanExtOut <= 1.0;
+
     let s1aAct = 0;
     const s1AList = U.stage1A;
     for (let q = 0; q < s1AList.length; q++) s1aAct += xPre[s1AList[q]];
     if (s1AList.length > 0) s1aAct /= s1AList.length;
-    // Isolated phasic consummatory reward (dt >= 4 ticks, so dense continuous streams like thermotaxis never trigger)
-    // + local cortical sensory-offset transient (when stimulus/GO collapses >58% without reward -> Schultz omitted-reward pause!).
     if (meanOutFast > 0 && U.phasicRefract === 0) U.hadAct = 1;
     if (U.phasicRefract === 0 && V > U.vPeak) U.vPeak = V;
-    const isIsolatedRew = hasRewNow && U.rFreq < 0.25 && (this.tickNo - U.lastRewTick) >= 4;
-    const isSensOffset = !hasRewNow && U.rFreq < 0.25 && (this.tickNo - U.lastRewTick) >= 5 && U.phasicRefract === 0 && U.hadAct === 1 && U.vPeak > 0.02 && U.s1aPrev > 0.05 && s1aAct < 0.42 * U.s1aPrev;
-    if (hasRewNow) U.lastRewTick = this.tickNo;
+    const isIsolatedRew = hasRewNow && isDiscreteRew && this.tickNo >= 5 && dtRew >= 4;
+    const isSensOffset = isPhasicBody && !hasRewNow && isDiscreteRew && dtRew >= 5 && U.phasicRefract === 0 && U.hadAct === 1 && U.vPeak > 0.02 && U.s1aPrev > 0.05 && s1aAct < 0.42 * U.s1aPrev;
     U.s1aPrev = s1aAct;
     const isPhasicDone = isIsolatedRew || isSensOffset;
 
     // Strictly local PBWM dopamine-reinforced WM verification with divisive lateral competition (O'Reilly & Frank 2006):
-    // Updates on isolated phasic rewards; single smooth EMA (alpha=0.05, thr=0.10 -> naturally requires >=3 sparse hits, zero integer counters!)
+    // Single smooth EMA (alpha=0.05, thr=0.10, >2.5*live) updated at isolated discrete reward impulses (zero integer counters, zero outcome flag!)
     let nDelNow = 0;
     if (isIsolatedRew) {
       for (let b = 0; b < s1b.length; b++) {
@@ -3374,7 +3387,7 @@ class SpikingNet {
         z[a] = zv;
         zNorm += zv * zv;
       }
-      const effRpeLr = isPhasicDone ? ur.rpeLr : (hasRewNow ? ur.rpeLr * 0.22 : (effPain !== 0 ? ur.rpeLr * 0.35 : ur.rpeLr * 0.05));
+      const effRpeLr = (isPhasicDone || (hasRewNow && U.rFreq < 0.25)) ? ur.rpeLr : (hasRewNow ? ur.rpeLr * 0.22 : (effPain !== 0 ? ur.rpeLr * 0.35 : ur.rpeLr * 0.05));
       const dC = delta > 3 ? 3 : delta < -3 ? -3 : delta;
       const stepC = effRpeLr * dC / (0.015 + zNorm);
       const u0Lim = isDenseCont ? 4.5 : 1.0;
@@ -3429,7 +3442,7 @@ class SpikingNet {
     let dwTot = 0;
     const hasPrimaryNow = hasRewNow || isSensOffset;
     const pEv = U.pEv;
-    if (hasRewNow && (U.rFreq < 0.25 || (this.tickNo % 8 === 0))) {
+    if (hasRewNow && U.rFreq < 0.25) {
       for (let a = 0; a < nA; a++) {
         const i = assoc[a], actEv = xPre[i] > 0.025 ? 1.0 : 0.0;
         pEv[i] += 0.18 * (actEv - pEv[i]);
@@ -3537,26 +3550,31 @@ class SpikingNet {
     }
     this.dwSum = dwTot;
 
-    // Phasic consummatory/omission discharge vs causal action eligibility accumulation for next tick (zero outcome flag!):
+    // Phasic consummatory/omission discharge (phasic choice bodies) vs continuous causal eligibility accumulation + gentle NMDA clear (tonic bodies):
     if (isPhasicDone) {
       for (let q = 0; q < nPl; q++) { eF[q] = 0; eS[q] = 0; }
       if (isIsolatedRew) {
         for (let b = 0; b < s1b.length; b++) { nmda[b] *= 0.15; s1bConsecLatch[b] = 0; s1bPrevH[b] = 0; }
       }
-    } else if (meanOutFast > 0) {
-      const pf = U.pfcFrac, inhKeep = 1.0 - 0.86 * pf, isTWM = U.isTrueWMCell;
-      for (let r = 0; r < iface.length; r++) {
-        const dj = dev[r];
-        if (dj > -1e-4 && dj < 1e-4) continue;
-        for (let idx = recStart[r], end = recStart[r + 1]; idx < end; idx++) {
-          const q = recQ[idx], pre = pres[pl[q]], xp = xPre[pre];
-          if (xp > 0.005) {
-            const gate = (pf > 0.01 && !isTWM[pre]) ? inhKeep : 1.0;
-            const inc = xp * dj * gate;
-            eF[q] += inc;
-            eS[q] += inc;
+    } else {
+      if (meanOutFast > 0) {
+        const pf = U.pfcFrac, inhKeep = 1.0 - 0.86 * pf, isTWM = U.isTrueWMCell;
+        for (let r = 0; r < iface.length; r++) {
+          const dj = dev[r];
+          if (dj > -1e-4 && dj < 1e-4) continue;
+          for (let idx = recStart[r], end = recStart[r + 1]; idx < end; idx++) {
+            const q = recQ[idx], pre = pres[pl[q]], xp = xPre[pre];
+            if (xp > 0.005) {
+              const gate = (pf > 0.01 && !isTWM[pre]) ? inhKeep : 1.0;
+              const inc = xp * dj * gate;
+              eF[q] += inc;
+              eS[q] += inc;
+            }
           }
         }
+      }
+      if (hasRewNow && U.rFreq < 0.20) {
+        for (let b = 0; b < s1b.length; b++) { nmda[b] *= 0.15; s1bConsecLatch[b] = 0; s1bPrevH[b] = 0; }
       }
     }
 
