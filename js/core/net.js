@@ -3039,6 +3039,7 @@ class SpikingNet {
       s2IsTrueWM: new Uint8Array(nS2),
       isTrueWMCell: new Uint8Array(N),
       s2LastSpk: new Int32Array(nS2),
+      s2SpkCnt: new Uint32Array(nS2),
       s2IdxOf: (() => { const m = new Int32Array(N).fill(-1); for (let i = 0; i < nS2; i++) m[s2AndCells[i]] = i; return m; })(),
       s2Out, s2Rewired: 0,
       pfcFrac: 0, pfcWmBoost: 0, pfcWmCount: 0,
@@ -3221,7 +3222,7 @@ class SpikingNet {
         if (nm < 0.28) s1bConsecLatch[b] = 0;
       }
     }
-    for (let i = 0; i < U.nS2; i++) if (cnt[U.s2AndCells[i]] > 0) U.s2LastSpk[i] = this.tickNo;
+    for (let i = 0; i < U.nS2; i++) if (cnt[U.s2AndCells[i]] > 0) { U.s2LastSpk[i] = this.tickNo; U.s2SpkCnt[i]++; }
 
     // 2. Tick firing rates & local rMin tonic baseline suppression (strips constant tonic drift while preserving 60-tick WM & continuous gradients!)
     const rMed = U.rMed;
@@ -3603,7 +3604,7 @@ class SpikingNet {
         U.s2Owned.add(pk); s2PairCnt.set(pk, (s2PairCnt.get(pk) || 0) + 1);
         s2IsTrueWM[slot] = markWM ? 1 : 0;
         isTrueWMCell[cell] = markWM ? 1 : 0;
-        U.s2Rewired++; s2Born[slot] = this.tickNo; s2LastSpk[slot] = this.tickNo;
+        U.s2Rewired++; s2Born[slot] = this.tickNo; s2LastSpk[slot] = this.tickNo; U.s2SpkCnt[slot] = 0;
         const aIdx = aIdxMap[cell];
         if (aIdx >= 0) {
           u[aIdx] = 0; z[aIdx] = 0; xCrit[aIdx] = 0; xCritPrev[aIdx] = 0;
@@ -3674,12 +3675,30 @@ class SpikingNet {
           if (U.candN < U.candA.length) U.candN++;
         }
       }
+      // 5b. Consolidation-protected silent-spine rewiring (Holtmaat & Svoboda 2009):
+      //     Rewires truly dead/impossible Stage-2 spines (0 spikes since birth for >= 250 ticks) or long-dormant unlearned spines (>= 1500 ticks idle with low drift);
+      //     never wipes consolidated context-specific engrams just because their context was quiet for 250 ticks!
       if (this.tickNo >= 250 && this.tickNo % 50 === 0 && U.candN > 0) {
-        let bestIdx = -1, bestIdle = 250;
+        const s2SpkCnt = U.s2SpkCnt;
+        let bestIdx = -1, bestScore = 0;
         for (let i = 0; i < U.nS2; i++) {
           if (s2IsTrueWM[i]) continue;
           const idle = this.tickNo - s2LastSpk[i], age = this.tickNo - s2Born[i];
-          if (age >= 250 && idle > bestIdle) { bestIdle = idle; bestIdx = i; }
+          let sc = 0;
+          if (s2SpkCnt[i] === 0 && age >= 250) {
+            sc = 2.0 + age * 0.001;
+          } else if (idle >= 1500 && age >= 1500) {
+            const aIdx = aIdxMap[s2Cells[i]];
+            let maxDr = 0;
+            if (aIdx >= 0) {
+              for (let p = preStart[aIdx], pe = preStart[aIdx + 1]; p < pe; p++) {
+                const q = preQ[p], dr = Math.abs(ws[pl[q]] - w0K[q]) / (w0K[q] + 1e-6);
+                if (dr > maxDr) maxDr = dr;
+              }
+            }
+            if (maxDr < 0.25) sc = 1.0 + idle * 0.0005;
+          }
+          if (sc > bestScore) { bestScore = sc; bestIdx = i; }
         }
         if (bestIdx >= 0) {
           let pa = -1, pb = -1;
