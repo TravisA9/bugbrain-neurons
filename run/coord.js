@@ -20,7 +20,7 @@ function args(argv) {
   }
   return a;
 }
-const ALLOWED = new Set(['spikefoundry/run.js', 'run/r42.js', 'run/gen.js', 'run/arena-pilot.js', 'run/exp.js', 'run/arena_exp.js']);
+const ALLOWED = new Set(['spikefoundry/run.js', 'run/r42.js', 'run/gen.js', 'run/arena-pilot.js', 'run/exp.js', 'run/arena_exp.js', 'run/genesis_eval.js']);
 // Server-defined experiments (run/exp.js): the protocol this worker speaks, reported in the heartbeat runtime with its memory, so the
 // coordinator only hands an experiment to a computer that can run it. Bump with run/exp.js when the job format changes.
 // Protocol 2 adds search-run arena lives (run/arena_exp.js, job version bb-arena-1, pinned tree in arena/). The worker reports the highest
@@ -268,6 +268,12 @@ function runnerArgs(job, out) {
     fs.writeFileSync(file, JSON.stringify(spec.arena));
     return expHeapArgs({ experiment: { heapMB: spec.arena.heapMB } }).concat([path.join(ROOT, 'run', 'arena_exp.js'), '--job', file, '--out', out]);
   }
+  if (job.runner === 'run/genesis_eval.js') {
+    if (!spec.genesis || typeof spec.genesis !== 'object') throw new Error('Genesis eval job is missing its genesis object.');
+    const file = path.join(out, 'job.json');
+    fs.writeFileSync(file, JSON.stringify(spec.genesis));
+    return [path.join(ROOT, 'run', 'genesis_eval.js'), '--job', file, '--out', out];
+  }
   if (job.runner === 'spikefoundry/run.js') {
     const file = path.join(out, 'job.json');
     fs.writeFileSync(file, JSON.stringify(Object.assign({
@@ -331,6 +337,9 @@ async function runSpec(job, opts) {
     const tf = path.join(out, 'throttle.json');
     writeThrottle(tf, opts.throttle);
     spawnOpts.env = Object.assign({}, process.env, { SF_THROTTLE_FILE: tf });
+  }
+  if (job.runner === 'run/genesis_eval.js' && opts.coordBase && opts.coordToken) {
+    spawnOpts.env = Object.assign({}, spawnOpts.env || process.env, { BB_COORD_BASE: opts.coordBase, BB_COORD_TOKEN: opts.coordToken });
   }
   const child = spawn(process.execPath, runnerArgs(job, out), spawnOpts);
   let upload = null;
@@ -401,6 +410,15 @@ async function runSpec(job, opts) {
       const research = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8'));
       const a = job.spec.arena, m = research.metrics || {};
       const line = ('Search ' + a.id + ' ' + a.arm + ' ' + a.body + ' ' + a.world + ' s' + a.seed + ': score ' + m.score + ' poison ' + m.poison).slice(0, 500);
+      result.summary = line;
+      result.digest = require('crypto').createHash('sha256').update(line).digest('hex');
+      result.research = research;
+    }
+    if (job.runner === 'run/genesis_eval.js') {
+      const research = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8'));
+      const n = Array.isArray(research.results) ? research.results.length : 0;
+      const nans = Array.isArray(research.results) ? research.results.reduce((sum, r) => sum + (r.nanCount || 0), 0) : 0;
+      const line = ('Genesis ' + (research.batchId || '') + ': ' + n + ' results, nans=' + nans + ', ' + Math.round(research.totalElapsedMs || 0) + ' ms').slice(0, 500);
       result.summary = line;
       result.digest = require('crypto').createHash('sha256').update(line).digest('hex');
       result.research = research;
@@ -697,7 +715,7 @@ async function multi(a, base, token, hash) {
       if (slot >= plan.slots) { await sleep(Math.min(3000, controlMs)); continue; }
       let claimed;
       try {
-        claimed = await api(base, token, '/api/v1/claim', { codeHash: hash, slot: slot, sequenceExperiment: true, studyVersion: 2, inverseExperiment: true, inverseGallery: true, inverseShared: true, inverseComposition: true, inverseSequence: true, arenaPilot: true, arenaTargeted: true, arenaMemory: true });
+        claimed = await api(base, token, '/api/v1/claim', { codeHash: hash, slot: slot, sequenceExperiment: true, studyVersion: 2, inverseExperiment: true, inverseGallery: true, inverseShared: true, inverseComposition: true, inverseSequence: true, arenaPilot: true, arenaTargeted: true, arenaMemory: true, genesisEval: true });
         wait = 0;
       } catch (e) {
         const d = decideRetry(e, wait);
@@ -726,6 +744,7 @@ async function multi(a, base, token, hash) {
           heartbeatMs: heartbeatMs,
           heartbeat: progress => workerHeartbeat(base, token, hash, job.id, progress, slot),
           studyCheckpoint: snapshot => api(base, token, '/api/v1/sequence-checkpoint', { jobId: job.id, snapshot }),
+          coordBase: base, coordToken: token,
           throttle: plan.duty,
           onSpawn: (child, out) => { entry.pid = child.pid; entry.throttle = path.join(out, 'throttle.json'); applyPriority(child.pid, plan.priority); writeThrottle(entry.throttle, plan.duty); },
         });
@@ -812,7 +831,7 @@ async function main() {
         await sleep(poll);
         continue;
       }
-      const claimed = await api(base, token, '/api/v1/claim', { codeHash: hash, sequenceExperiment: true, studyVersion: 2, inverseExperiment: true, inverseGallery: true, inverseShared: true, inverseComposition: true, inverseSequence: true, arenaPilot: true, arenaTargeted: true, arenaMemory: true });
+      const claimed = await api(base, token, '/api/v1/claim', { codeHash: hash, sequenceExperiment: true, studyVersion: 2, inverseExperiment: true, inverseGallery: true, inverseShared: true, inverseComposition: true, inverseSequence: true, arenaPilot: true, arenaTargeted: true, arenaMemory: true, genesisEval: true });
       if (!claimed.job) {
         console.log(JSON.stringify({ ok: true, job: null }));
         if (a.once) return;
@@ -826,6 +845,7 @@ async function main() {
           heartbeatMs: heartbeatMs,
           heartbeat: (progress) => workerHeartbeat(base, token, hash, claimed.job.id, progress),
           studyCheckpoint: snapshot => api(base, token, '/api/v1/sequence-checkpoint', { jobId: claimed.job.id, snapshot }),
+          coordBase: base, coordToken: token,
         });
       } catch (e) {
         if (e && e.leaseLost) {
